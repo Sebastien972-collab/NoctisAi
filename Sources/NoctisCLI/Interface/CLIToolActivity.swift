@@ -58,7 +58,7 @@ private extension CLIToolActivity {
         }
     }
 
-    static func start(_ call: Call) -> String {
+    private static func start(_ call: Call) -> String {
         switch call.name {
         case "web_search":
             guard let query = call.detail else {
@@ -85,7 +85,7 @@ private extension CLIToolActivity {
         }
     }
 
-    static func completion(_ call: Call, result: ToolResult) -> String {
+    private static func completion(_ call: Call, result: ToolResult) -> String {
         if result.isError { return failure(call, denied: result.content == "Action refusée : permission insuffisante") }
         guard result.content.utf8.count <= 262_144 else { return completedMessage }
         let data = Data(result.content.utf8)
@@ -117,7 +117,7 @@ private extension CLIToolActivity {
         return completedMessage
     }
 
-    static func failure(_ call: Call, denied: Bool) -> String {
+    private static func failure(_ call: Call, denied: Bool) -> String {
         if denied {
             return String(localized: "console.tool.denied", defaultValue: "Action refusée : permission insuffisante.",
                           bundle: .module)
@@ -167,13 +167,14 @@ private extension CLIToolActivity {
 }
 
 private extension CLIToolActivity {
+    struct SearchResultSummary: Decodable {
+        let url: String
+        let isTruncated: Bool?
+    }
+
     struct SearchSummary: Decodable {
-        struct Result: Decodable {
-            let url: String
-            let isTruncated: Bool?
-        }
         let trust: String
-        let results: [Result]
+        let results: [SearchResultSummary]
         let isTruncated: Bool?
         let timeRangeStatus: String?
     }

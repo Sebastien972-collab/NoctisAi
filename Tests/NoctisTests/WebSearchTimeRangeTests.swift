@@ -5,7 +5,7 @@ import Testing
 @testable import Noctis
 
 /// Echo the actual request, without mutable shared handlers or external network access.
-private final class SearchTimeRangeProtocol: URLProtocol {
+private class SearchTimeRangeProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
