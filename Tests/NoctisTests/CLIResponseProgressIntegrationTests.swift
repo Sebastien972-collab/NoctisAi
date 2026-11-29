@@ -46,7 +46,7 @@ struct CLIResponseProgressIntegrationTests {
         let output = try #require(String(bytes: result.standardOutputContent, encoding: .utf8))
         let errors = try #require(String(bytes: result.standardErrorContent, encoding: .utf8))
         #expect(result.exitStatus == .exitCode(73), "CLI subprocess diagnostics:\n\(errors)")
-        #expect(output.contains("Liste des fichiers…"))
+        #expect(output.contains(localizedCLI("console.tool.file.list")))
         #expect(output.contains("FINAL_ANSWER"))
         #expect(errors.components(separatedBy: localizedCLI("console.progress.waiting")).count == 3)
         #expect(!errors.contains("\u{1B}"))

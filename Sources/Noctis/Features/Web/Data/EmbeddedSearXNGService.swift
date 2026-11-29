@@ -25,6 +25,7 @@ public enum EmbeddedSearXNGError: Error, LocalizedError, Equatable {
 
 /// One lazy local worker. Keep this instance for the lifetime of the app's search session.
 public actor EmbeddedSearXNGService: WebSearchService {
+    public nonisolated var supportsTimeRange: Bool { true }
     private let pythonExecutable: URL
     private let idleTimeout: Duration
     private let startupTimeout: Duration
@@ -78,11 +79,15 @@ public actor EmbeddedSearXNGService: WebSearchService {
     }
 
     public func search(query: String) async throws -> [SearchResult] {
+        try await search(query: query, timeRange: nil)
+    }
+
+    public func search(query: String, timeRange: WebSearchTimeRange?) async throws -> [SearchResult] {
         try Task.checkCancellation()
         try SearXNGService.validate(query: query)
         guard operation == nil, !stopping else { throw EmbeddedSearXNGError.busy }
         idleTask?.cancel()
-        let task = Task { try await self.performSearch(query: query) }
+        let task = Task { try await self.performSearch(query: query, timeRange: timeRange) }
         operation = task
         defer {
             operation = nil
@@ -108,12 +113,12 @@ public actor EmbeddedSearXNGService: WebSearchService {
         stopping = false
     }
 
-    private func performSearch(query: String) async throws -> [SearchResult] {
+    private func performSearch(query: String, timeRange: WebSearchTimeRange?) async throws -> [SearchResult] {
         do {
             try await startIfNeeded()
             try Task.checkCancellation()
             guard let endpoint, let token else { throw EmbeddedSearXNGError.runtimeUnavailable }
-            return try await SearXNGService(baseURL: endpoint, token: token).search(query: query)
+            return try await SearXNGService(baseURL: endpoint, token: token).search(query: query, timeRange: timeRange)
         } catch {
             // Discard a failed/cancelled worker; the next search can start a clean one.
             await stopProcess()

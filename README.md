@@ -233,10 +233,50 @@ revokes both Web tools and resets history. A URL appearing only inside a retriev
 become authorized. For a later turn, supply the URL again or perform a fresh search.
 
 Limits: two page requests and two extractions concurrently, four page calls per turn, 2 MiB per
-body, 15-second request/30-second network deadline, and up to 20,000 characters/64 KiB of extracted
-text returned to the model. Unavailable, redirected, untrusted-TLS or unsupported pages produce
+body and a 15-second request/30-second network deadline. Extraction is bounded to 20,000 characters;
+the tool sends at most 3,000 characters / 8,192 bytes of page content to the model and marks
+shortened content as truncated. Context recovery can shorten it further. Unavailable, redirected,
+untrusted-TLS or unsupported pages produce
 errors. The tool is omitted when TLS initialization is unavailable or the host disables it.
 See [WEB_SECURITY.md](WEB_SECURITY.md) for the exact architecture, tests and remaining limitations.
+
+### Research, summaries and visible tool activity
+
+Noctis receives distinct instructions for discovering sources, reading selected pages and summarizing
+the evidence it actually received. For a news request, it should prefer the original source, check the
+requested period, read useful authorized pages when page access is available, and cite the sources used
+next to the supported claims. A contributor's recommendation must remain a recommendation; it must not
+be turned into a company announcement. Missing specifications, numbers or release dates stay unknown.
+
+`web_search` returns at most five **search snippets**, not full articles. Its optional `time_range`
+argument accepts `day`, `month` or `year`. SearXNG receives that filter; individual engines may ignore
+it. A `day` request is a recent search window, not proof that each result was published on the user's
+calendar day. Noctis must distinguish publication dates, event dates and the time a source was retrieved.
+The result envelope reports a filter as requested or unsupported, never as verified. Existing custom
+search services remain compatible and report unsupported until they implement the range-aware method
+and advertise support. See the [SearXNG search API](https://docs.searxng.org/dev/search_api.html).
+
+Tool results identify `search_snippet` versus `page_excerpt` and carry a retrieval timestamp, truncation
+flags and a source publication date when valid metadata is available. Page excerpts also retain the
+publisher and author metadata when present. Missing dates are not inferred from URLs or search terms.
+These fields are untrusted source metadata; they help attribution but do not certify factual accuracy.
+
+The CLI displays the submitted search query, returned snippet count, consulted domain, received page
+excerpt length and any truncation or tool failure. It does not print page bodies, raw tool JSON or the
+model's private analysis in these activity lines. Page activity displays the domain rather than URL
+paths, credentials or query strings. `noctis --help` explains the tool roles and workspace restrictions.
+
+For example:
+
+```sh
+noctis ask "Fais une revue des actualités tech du jour : trois informations, avec leurs dates et sources."
+noctis ask "Résume cette page et distingue les faits des recommandations de l'auteur : https://www.swift.org/blog/"
+```
+
+If only snippets or partial pages are available, the answer should say so. Instructions and metadata
+improve the research contract; they do not guarantee that the local model will follow it correctly.
+Validate actual tool calls, dates, attribution and every numerical claim against the cited text when
+qualifying a model. The [beta protocol](BETA_QUALIFICATION.md) includes that manual check.
 
 ### Workspace and permissions
 

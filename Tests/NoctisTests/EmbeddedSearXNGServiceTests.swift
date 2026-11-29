@@ -58,14 +58,18 @@ struct EmbeddedSearXNGServiceTests {
         from urllib.parse import parse_qs
         fixture_token = os.environ["NOCTIS_TOKEN"]
         def app(environ, start_response):
-            query = parse_qs(environ.get("QUERY_STRING", "")).get("q", [""])[0]
+            parameters = parse_qs(environ.get("QUERY_STRING", ""))
+            query = parameters.get("q", [""])[0]
             if query == "crash":
                 os._exit(7)
             if query == "slow":
                 time.sleep(3)
             start_response("200 OK", [("Content-Type", "application/json")])
+            content = fixture_token if query == "token" else environ["SERVER_PORT"]
+            if query == "time-range":
+                content = parameters.get("time_range", ["absent"])[0]
             return [json.dumps({"results": [{"title": str(os.getpid()),
-                "url": "https://www.swift.org", "content": fixture_token if query == "token" else environ["SERVER_PORT"]}]}).encode()]
+                "url": "https://www.swift.org", "content": content}]}).encode()]
         def make_server(host, port, application, **kwargs):
             return std_server(host, port, application)
         webapp = types.ModuleType("searx.webapp")
@@ -144,6 +148,21 @@ struct EmbeddedSearXNGServiceTests {
         catch { await search.shutdown(); throw error }
         let pid = try #require(Int32(result.title))
         try await waitForExit(pid)
+        await search.shutdown()
+    }
+
+    @Test func reusedWorkerForwardsEachRequestedRange() async throws {
+        let search = try await service()
+        do {
+            let first = try #require(try await search.search(query: "time-range").first)
+            #expect(search.supportsTimeRange)
+            #expect(first.content == "absent")
+            for range in WebSearchTimeRange.allCases {
+                let next = try #require(try await search.search(query: "time-range", timeRange: range).first)
+                #expect(next.title == first.title)
+                #expect(next.content == range.rawValue)
+            }
+        } catch { await search.shutdown(); throw error }
         await search.shutdown()
     }
 

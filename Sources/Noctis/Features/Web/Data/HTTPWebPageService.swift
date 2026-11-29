@@ -46,21 +46,29 @@ struct HTTPWebPageService: WebPageService {
         ))
         do {
             guard let article = try reader.parse() else { throw WebPageError.noContent }
-            let text = article.textContent.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { throw WebPageError.noContent }
-            try Task.checkCancellation()
-            let title = article.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return WebPage(
-                url: url.absoluteString,
-                title: String((title.flatMap { $0.isEmpty ? nil : $0 } ?? "Pas de titre trouvé pour cette page").prefix(512)),
-                content: String(text.prefix(maximumCharacters)),
-                isTruncated: text.count > maximumCharacters
-            )
+            return try page(from: article, url: url)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             throw WebPageError.noContent
         }
+    }
+
+    private func page(from article: ReadabilityResult, url: URL) throws -> WebPage {
+        let text = article.textContent.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { throw WebPageError.noContent }
+        try Task.checkCancellation()
+        let rawTitle = article.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = WebEvidenceMetadata.optionalText(rawTitle, characters: 512, bytes: 2_048)
+        let truncated = text.count > maximumCharacters
+            || WebEvidenceMetadata.isTruncated(rawTitle, to: title)
+        return WebPage(
+            url: url.absoluteString, title: title ?? "Pas de titre trouvé pour cette page",
+            content: String(text.prefix(maximumCharacters)), isTruncated: truncated,
+            publishedDate: WebEvidenceMetadata.publicationDate(article.publishedTime),
+            // Tool serialization bounds these metadata fields separately from the article body.
+            siteName: article.siteName, excerpt: article.excerpt, byline: article.byline
+        )
     }
 
     private func textEncoding(_ response: HTTPURLResponse) throws -> String.Encoding {

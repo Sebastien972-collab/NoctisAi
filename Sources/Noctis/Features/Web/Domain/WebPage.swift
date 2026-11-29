@@ -12,4 +12,8 @@ struct WebPage: Sendable {
     let title: String
     let content: String
     let isTruncated: Bool
+    var publishedDate: String?
+    var siteName: String?
+    var excerpt: String?
+    var byline: String?
 }

@@ -24,8 +24,6 @@ struct NoctisToolRegistry: Sendable {
     let workspace: ToolRegistry?
     let hasWorkspace: Bool
 
-    // Preserve the existing tool instructions as one ordered capability declaration.
-    // swiftlint:disable:next function_body_length
     init(
         workspace: ToolRegistry? = nil,
         allowsWebOpen: Bool = true
@@ -40,19 +38,11 @@ struct NoctisToolRegistry: Sendable {
                 Self.entry(
                     schema: WebSearchTool.schema,
                     usage: """
-                    Pour une information récente, vérifier un fait
-                    ou trouver une source.
-
                     Permission réseau de la session.
                     SearXNG configuré, disponibilité non garantie.
-
                     Requête limitée à 300 caractères / 1200 octets.
-                    Maximum 5 résultats.
-
-                    Les extraits ne constituent pas une lecture
-                    intégrale de page.
-
-                    Ne pas envoyer de contenu local.
+                    Maximum 5 résultats ; filtre temporel facultatif.
+                    N'envoyer aucun contenu local confidentiel.
                     """
                 )
             ]
@@ -62,34 +52,20 @@ struct NoctisToolRegistry: Sendable {
                     Self.entry(
                         schema: WebOpenTool.schema,
                         usage: """
-                        Pour lire, résumer, traduire ou vérifier
-                        une page demandée par l'utilisateur.
-
                         Permission réseau uniquement.
                         Aucun accès au dossier local.
-
                         URL fournie par l'utilisateur ou issue
                         d'une recherche du même tour.
-
                         Les liens contenus dans une page
                         n'autorisent aucune nouvelle consultation.
-
                         HTTPS public sur le port 443.
                         Certificat TLS valide.
                         Aucune redirection ni ressource secondaire.
-
                         Maximum deux consultations simultanées
                         et quatre ouvertures par tour.
-
-                        Limites : 2 Mio reçus,
-                        20 000 caractères extraits
-                        et 64 Kio de texte retourné.
-
-                        Signale les erreurs et troncatures.
-
-                        N'invente aucun contenu manquant.
-                        Ne prétends pas avoir consulté une page
-                        si l'appel échoue.
+                        Au plus 2 Mio téléchargés et 20 000 caractères extraits.
+                        Extrait fourni au modèle : au plus
+                        3 000 caractères et 8 192 octets de contenu.
                         """
                     )
                 )

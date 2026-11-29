@@ -1373,6 +1373,329 @@
           }
         }
       }
+    },
+    "console.tool.search.start": {
+      "comment": "Activité réelle du CLI ; les paramètres affichés sont bornés et nettoyés.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Searching the Web…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche Web…"
+          }
+        }
+      }
+    },
+    "console.tool.search.query": {
+      "comment": "Activité réelle du CLI ; les paramètres affichés sont bornés et nettoyés.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Searching the Web: “%@”…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche Web : « %@ »…"
+          }
+        }
+      }
+    },
+    "console.tool.page.start": {
+      "comment": "Activité réelle du CLI ; les paramètres affichés sont bornés et nettoyés.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading a Web page…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lecture de page Web…"
+          }
+        }
+      }
+    },
+    "console.tool.page.site": {
+      "comment": "Activité réelle du CLI ; les paramètres affichés sont bornés et nettoyés.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading a page: %@…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lecture de page : %@…"
+          }
+        }
+      }
+    },
+    "console.tool.file.read": {
+      "comment": "Activité réelle du CLI ; les paramètres affichés sont bornés et nettoyés.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading the file…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lecture du fichier…"
+          }
+        }
+      }
+    },
+    "console.tool.file.list": {
+      "comment": "Activité réelle du CLI ; les paramètres affichés sont bornés et nettoyés.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listing files…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liste des fichiers…"
+          }
+        }
+      }
+    },
+    "console.tool.file.search": {
+      "comment": "Activité réelle du CLI ; les paramètres affichés sont bornés et nettoyés.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Searching files…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche dans les fichiers…"
+          }
+        }
+      }
+    },
+    "console.tool.start": {
+      "comment": "Activité réelle du CLI ; les paramètres affichés sont bornés et nettoyés.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action in progress…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action en cours…"
+          }
+        }
+      }
+    },
+    "console.tool.search.results": {
+      "comment": "Activité réelle du CLI ; les paramètres affichés sont bornés et nettoyés.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Results received: %lld (search snippets)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Résultats reçus : %lld (extraits de recherche)."
+          }
+        }
+      }
+    },
+    "console.tool.page.received": {
+      "comment": "Activité réelle du CLI ; les paramètres affichés sont bornés et nettoyés.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page excerpt received from %@: %lld characters."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extrait de page reçu de %@ : %lld caractères."
+          }
+        }
+      }
+    },
+    "console.tool.denied": {
+      "comment": "Activité réelle du CLI ; les paramètres affichés sont bornés et nettoyés.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action refused: insufficient permission."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action refusée : permission insuffisante."
+          }
+        }
+      }
+    },
+    "console.tool.search.failed": {
+      "comment": "Activité réelle du CLI ; les paramètres affichés sont bornés et nettoyés.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Web search failed."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La recherche Web a échoué."
+          }
+        }
+      }
+    },
+    "console.tool.page.failed": {
+      "comment": "Activité réelle du CLI ; les paramètres affichés sont bornés et nettoyés.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page reading failed: %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lecture de page échouée : %@."
+          }
+        }
+      }
+    },
+    "console.tool.failed": {
+      "comment": "Activité réelle du CLI ; les paramètres affichés sont bornés et nettoyés.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action failed."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action échouée."
+          }
+        }
+      }
+    },
+    "console.tool.completed": {
+      "comment": "Activité réelle du CLI ; les paramètres affichés sont bornés et nettoyés.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action completed."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action terminée."
+          }
+        }
+      }
+    },
+    "console.tool.truncated": {
+      "comment": "Activité réelle du CLI ; les paramètres affichés sont bornés et nettoyés.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text truncated."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texte tronqué."
+          }
+        }
+      }
+    },
+    "console.tool.search.unfiltered": {
+      "comment": "Activité réelle du CLI ; les paramètres affichés sont bornés et nettoyés.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Date filter unavailable."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtre de date indisponible."
+          }
+        }
+      }
+    },
+    "console.cli.tool_help": {
+      "comment": "Activité réelle du CLI ; les paramètres affichés sont bornés et nettoyés.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tools depend on the session permissions:\nweb_search: receives search snippets without reading the pages.\nweb_open: receives a page excerpt when the secure transport is available.\nAuthorized workspace: local files are read-only; Web access is disabled.\n/permissions shows the current permissions and limits."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les outils dépendent des autorisations de la session :\nweb_search : reçoit des extraits de recherche, sans lire les pages.\nweb_open : reçoit un extrait de page, si le transport sécurisé est disponible.\nWorkspace autorisé : fichiers locaux en lecture seule ; Web désactivé.\n/permissions affiche les autorisations et limites en cours."
+          }
+        }
+      }
+    },
+    "console.tool.search.limited": {
+      "comment": "Le nombre de résultats de recherche retournés a été limité ; les extraits ne sont pas nécessairement coupés.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Results limited."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Résultats limités."
+          }
+        }
+      }
     }
   },
   "version": "1.3"

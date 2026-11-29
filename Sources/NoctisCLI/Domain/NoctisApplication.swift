@@ -115,7 +115,7 @@ final class NoctisApplication {
         }
     }
 
-    private static func renderAgent(
+    static func renderAgent(
         _ agent: NoctisCLIAgent,
         prompt: String,
         history: [ChatMessage],
@@ -125,25 +125,24 @@ final class NoctisApplication {
         console.beginResponse()
         progress.update(.waiting)
         var renderer = TerminalMarkdown(styled: console.usesColor)
+        var activity = CLIToolActivity()
         var nextHistory: [ChatMessage]?
         var streamedText = ""
         do {
             for try await event in agent.stream(prompt: prompt, history: history) {
                 try Task.checkCancellation()
+                let updates = activity.updates(for: event.kind)
+                if !updates.isEmpty {
+                    if updates.contains(where: { $0.phase == .started }) { streamedText = "" }
+                    presentToolActivity(updates, hasPending: activity.isExecuting, renderer: &renderer,
+                                        console: console, progress: progress)
+                    continue
+                }
                 switch event.kind {
                 case .delta(let text):
                     streamedText += text
                     let rendered = renderer.append(text)
                     if !rendered.isEmpty { progress.pause(); console.displayResponse(rendered) }
-                case .toolCallStarted(let name, _) where name != "finish":
-                    progress.pause()
-                    streamedText = ""
-                    console.displayResponse(renderer.finish())
-                    renderer = TerminalMarkdown(styled: console.usesColor)
-                    print()
-                    console.displayStatus(toolAction(name))
-                case .toolCallCompleted(_, let name, let result) where name != "finish":
-                    presentToolCompletion(result, console: console, progress: progress)
                 case .finished(_, let content, let reason, let history):
                     progress.pause()
                     nextHistory = presentCompletion(content: content, reason: reason, history: history,
@@ -273,25 +272,17 @@ final class NoctisApplication {
 }
 
 private extension NoctisApplication {
-    static func toolAction(_ name: String) -> String {
-        switch name {
-        case "web_search": "Recherche Web…"
-        case "web_open": "Lecture de la page Web…"
-        case "readFile": "Lecture du fichier…"
-        case "listFiles": "Liste des fichiers…"
-        default: "Recherche dans les fichiers…"
-        }
-    }
-
-    static func presentToolCompletion(_ result: ToolResult, console: ConsoleInterface,
-                                      progress: CLIResponseProgress) {
+    static func presentToolActivity(_ updates: [CLIToolActivity.Update], hasPending: Bool,
+                                    renderer: inout TerminalMarkdown, console: ConsoleInterface,
+                                    progress: CLIResponseProgress) {
         progress.pause()
-        if result.isError {
+        if updates.contains(where: { $0.phase == .started }) {
+            console.displayResponse(renderer.finish())
+            renderer = TerminalMarkdown(styled: console.usesColor)
             print()
-            console.displayStatus(result.content == "Action refusée : permission insuffisante"
-                                    ? "Action refusée : permission insuffisante" : "Action échouée")
         }
-        progress.update(.waiting)
+        for update in updates { console.displayStatus(update.message) }
+        if !hasPending { progress.update(.waiting) }
     }
 
     static func renderPlainResponse(model: any AIModelService, prompt: String, console: ConsoleInterface,
