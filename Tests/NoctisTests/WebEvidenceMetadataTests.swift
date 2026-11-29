@@ -24,7 +24,7 @@ struct WebEvidenceMetadataTests {
             let result = try decodedSearch(["publishedDate": value])
             #expect(result.publishedDate == nil)
             #expect(result.title == "Source")
-            #expect(result.url.absoluteString == "https://example.com/source")
+            #expect(result.url.absoluteString == "https://www.swift.org/source")
         }
         #expect(try decodedSearch([:]).publishedDate == nil)
         #expect(try decodedSearch(["publishedDate": NSNull(), "pubdate": "2026-11-26 12:00:00+0100"])
@@ -32,7 +32,7 @@ struct WebEvidenceMetadataTests {
     }
 
     @Test func searchOutputIdentifiesSnippetsAndTheActualReturnedCount() async throws {
-        let url = try #require(URL(string: "https://example.com/source"))
+        let url = try #require(URL(string: "https://www.swift.org/source"))
         let result = SearchResult(title: "Source", url: url, content: String(repeating: "Preuve. ", count: 400),
                                   publishedDate: "2026-11-26T12:00:00+01:00")
         let clock = try fixedClock()
@@ -60,7 +60,7 @@ struct WebEvidenceMetadataTests {
         let clock = try fixedClock()
         let web = WebToolDispatcher(searchService: EvidenceSearch(results: []), pasgeService: EvidencePage(),
                                     now: { clock })
-        let content = try await web.execute(call("web_open", ["url": .string("https://example.com/source")]))
+        let content = try await web.execute(call("web_open", ["url": .string("https://www.swift.org/source")]))
         let payload = try object(content)
 
         #expect(payload["status"] as? String == "retrieved")
@@ -70,7 +70,7 @@ struct WebEvidenceMetadataTests {
         #expect(payload["siteName"] as? String == "Journal de test")
         #expect(payload["byline"] as? String == "Camille Exemple")
         #expect(payload["excerpt"] as? String == "Résumé fourni par la source.")
-        #expect(payload["url"] as? String == "https://example.com/source")
+        #expect(payload["url"] as? String == "https://www.swift.org/source")
         #expect(payload["isTruncated"] as? Bool == true)
         try assertMetadataSurvivesReduction(content, name: "web_open")
     }
@@ -80,7 +80,7 @@ struct WebEvidenceMetadataTests {
         let web = WebToolDispatcher(searchService: EvidenceSearch(results: []),
                                     pasgeService: EvidencePage(oversized: true), now: { clock })
         let content = try await web.execute(call("web_open", [
-            "url": .string("https://example.com/2026/11/29/source")
+            "url": .string("https://www.swift.org/2026/11/29/source")
         ]))
         let payload = try object(content)
 
@@ -95,7 +95,7 @@ struct WebEvidenceMetadataTests {
 
     @Test func unsafeSearchURLsStillNeverEnterTheEvidenceEnvelope() async throws {
         let privateURL = try #require(URL(string: "http://127.0.0.1/private"))
-        let publicURL = try #require(URL(string: "https://example.com/public"))
+        let publicURL = try #require(URL(string: "https://www.swift.org/public"))
         let results = [SearchResult(title: "Private", url: privateURL, publishedDate: "2026-11-29"),
                        SearchResult(title: "Public", url: publicURL, publishedDate: "2026-11-26")]
         let web = WebToolDispatcher(searchService: EvidenceSearch(results: results), pasgeService: EvidencePage())
@@ -132,7 +132,7 @@ struct WebEvidenceMetadataTests {
     }
 
     private func decodedSearch(_ metadata: [String: Any]) throws -> SearchResult {
-        var value: [String: Any] = ["title": "Source", "url": "https://example.com/source", "content": "Extrait"]
+        var value: [String: Any] = ["title": "Source", "url": "https://www.swift.org/source", "content": "Extrait"]
         value.merge(metadata) { _, new in new }
         return try JSONDecoder().decode(SearchResult.self, from: JSONSerialization.data(withJSONObject: value))
     }
