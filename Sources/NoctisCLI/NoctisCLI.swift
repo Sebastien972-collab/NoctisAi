@@ -13,13 +13,22 @@ import NoctisAgent
 @main
 struct NoctisCLI {
     enum Command: Equatable {
-        case chat(String?), task(String, String?), toolsDoctor, help, version, doctor, update
+        case chat(String?, reasoningEffort: ReasoningEffort = .automatic)
+        case task(String, String?, reasoningEffort: ReasoningEffort = .automatic)
+        case toolsDoctor, help, version, doctor, update
         case updateMode(CLIUpdateMode)
     }
 
     static func command(arguments: [String]) throws -> Command {
-        if let task = directTask(arguments) { return task }
-        return try maintenanceCommand(arguments)
+        let options = try CLIReasoningOptions(arguments: arguments)
+        let command = try directTask(options.arguments) ?? maintenanceCommand(options.arguments)
+        switch command {
+        case .chat(let path, _): return .chat(path, reasoningEffort: options.effort)
+        case .task(let prompt, let path, _): return .task(prompt, path, reasoningEffort: options.effort)
+        default:
+            guard !options.wasSpecified else { throw NoctisAgent.AgentError.invalidArguments }
+            return command
+        }
     }
 
     private static func directTask(_ arguments: [String]) -> Command? {
@@ -102,15 +111,15 @@ struct NoctisCLI {
             print("Web : disponible sans workspace ; vérifier SearXNG avec une recherche réelle.")
             print("Fichiers : autorisation explicite du workspace nécessaire.")
             if !doctor() { exit(EXIT_FAILURE) }
-        case .task(let prompt, let path):
-            try await oneShot(prompt: prompt, workspacePath: path)
+        case .task(let prompt, let path, let effort):
+            try await oneShot(prompt: prompt, workspacePath: path, reasoningEffort: effort)
         case .update: try await update(.stable)
         case .updateMode(let mode): try await update(mode)
-        case .chat(let path): try await chat(workspacePath: path)
+        case .chat(let path, let effort): try await chat(workspacePath: path, reasoningEffort: effort)
         }
     }
 
-    private static func oneShot(prompt: String, workspacePath: String?) async throws {
+    private static func oneShot(prompt: String, workspacePath: String?, reasoningEffort: ReasoningEffort) async throws {
         let workspace = try workspacePath.map {
             try AuthorizedWorkspace(authorizing: URL(fileURLWithPath: $0))
         }
@@ -118,12 +127,13 @@ struct NoctisCLI {
         let model = embedded.map { MLXModelService(webSearchService: $0, presentation: .plainText) }
             ?? MLXModelService(presentation: .plainText)
         try await model.authorizeWorkspace(workspace)
-        let success = await NoctisApplication(modelService: model, workspace: workspace).runOnce(prompt: prompt)
+        let application = NoctisApplication(modelService: model, workspace: workspace, reasoningEffort: reasoningEffort)
+        let success = await application.runOnce(prompt: prompt)
         await embedded?.shutdown()
         if !success { exit(EXIT_FAILURE) }
     }
 
-    private static func chat(workspacePath: String?) async throws {
+    private static func chat(workspacePath: String?, reasoningEffort: ReasoningEffort) async throws {
         let console = ConsoleInterface()
         let workspace: AuthorizedWorkspace?
         if let workspacePath {
@@ -137,7 +147,7 @@ struct NoctisCLI {
         let model = embedded.map { MLXModelService(webSearchService: $0, presentation: .plainText) }
             ?? MLXModelService(presentation: .plainText)
         try await model.authorizeWorkspace(workspace)
-        await NoctisApplication(modelService: model, workspace: workspace).run()
+        await NoctisApplication(modelService: model, workspace: workspace, reasoningEffort: reasoningEffort).run()
         await embedded?.shutdown()
     }
 
@@ -195,7 +205,7 @@ struct NoctisCLI {
 
     static var usage: String {
         String(localized: "console.cli.usage", defaultValue: """
-            Utilisation : noctis [--workspace /chemin/absolu]
+            Utilisation : noctis [--workspace /chemin/absolu] [--reasoning auto|fast|balanced|deep]
               noctis --help       Afficher cette aide
               noctis --version    Afficher la version installée
               noctis doctor       Vérifier l’installation sans charger le modèle
@@ -211,6 +221,9 @@ struct NoctisCLI {
             noctis review                Revue du dossier courant (lecture seule)
             noctis explain fichier.swift Explication d'un fichier
             noctis tools doctor          Diagnostic des outils
+            --reasoning auto|fast|balanced|deep : choisir le raisonnement (défaut : auto).
+            Exemple : noctis ask "Bonjour" --reasoning fast
+            Utilise -- avant un prompt contenant des options littérales.
             Le modèle est chargé à la première question uniquement.
             """, bundle: .module) + "\n\n" + interactiveHelp
     }
@@ -220,6 +233,8 @@ struct NoctisCLI {
             /help          Aide
             /clear         Effacer le contexte et l’historique de saisie
             /model         Afficher le modèle actif
+            /reasoning     Afficher le mode de raisonnement
+            /reasoning auto|fast|balanced|deep   Choisir le mode pour les prochains messages
             /workspace     Afficher le dossier autorisé
             /workspace /chemin/absolu   Changer de dossier après confirmation
             /workspace off            Retirer l’accès local et retrouver la recherche Web
@@ -246,7 +261,7 @@ struct NoctisCLI {
     /// An explicit flag authorizes its absolute path; interactive scope changes require separate confirmation.
     static func authorizedWorkspace(arguments: [String]) throws -> AuthorizedWorkspace? {
         if arguments.isEmpty { return nil }
-        guard case .chat(let path) = try command(arguments: arguments), let path else {
+        guard case .chat(let path, _) = try command(arguments: arguments), let path else {
             throw NoctisAgent.AgentError.invalidArguments
         }
         return try AuthorizedWorkspace(authorizing: URL(fileURLWithPath: path))

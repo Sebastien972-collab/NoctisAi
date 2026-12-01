@@ -8,11 +8,18 @@ import MLXLMCommon
 protocol ModelSession: AnyObject {
     func streamResponse(to prompt: String) -> AsyncThrowingStream<String, Error>
     func streamResponseEvents(to prompt: String) -> AsyncThrowingStream<AIResponseEvent, Error>
+    func streamResponseEvents(to prompt: String, reasoningEffort: ReasoningEffort)
+    -> AsyncThrowingStream<AIResponseEvent, Error>
     func synchronize() async
     func reset(history: [AIChatMessage]) async throws
 }
 
 extension ModelSession {
+    func streamResponseEvents(to prompt: String, reasoningEffort: ReasoningEffort)
+    -> AsyncThrowingStream<AIResponseEvent, Error> {
+        streamResponseEvents(to: prompt)
+    }
+
     func streamResponseEvents(to prompt: String) -> AsyncThrowingStream<AIResponseEvent, Error> {
         AIResponseStream.map(streamResponse(to: prompt), transform: { .textDelta($0) }).stream
     }
@@ -26,6 +33,20 @@ protocol StructuredModelSession: ModelSession {
         tools: [ToolSpec],
         instructions: String
     ) -> AsyncThrowingStream<Generation, Error>
+
+    func streamDetails(
+        messages: [MLXLMCommon.Chat.Message], tools: [ToolSpec], instructions: String,
+        reasoningEffort: ReasoningEffort
+    ) -> AsyncThrowingStream<Generation, Error>
+}
+
+extension StructuredModelSession {
+    func streamDetails(
+        messages: [MLXLMCommon.Chat.Message], tools: [ToolSpec], instructions: String,
+        reasoningEffort: ReasoningEffort
+    ) -> AsyncThrowingStream<Generation, Error> {
+        streamDetails(messages: messages, tools: tools, instructions: instructions)
+    }
 }
 
 /// MLX 3.33 registers its response runner before returning a stream. Its
@@ -66,6 +87,7 @@ final class ModelSessionWorker: Sendable {
 
     private struct Request: Sendable {
         let prompt: String
+        let reasoningEffort: ReasoningEffort
         let output: AsyncThrowingStream<AIResponseEvent, Error>.Continuation
         let cancellation: GenerationCancellation
         let completion: CheckedContinuation<Void, Error>
@@ -75,10 +97,13 @@ final class ModelSessionWorker: Sendable {
         let messages: [MLXLMCommon.Chat.Message]
         let tools: [ToolSpec]
         let instructions: String
-        init(messages: [MLXLMCommon.Chat.Message], tools: [ToolSpec], instructions: String) {
+        let reasoningEffort: ReasoningEffort
+        init(messages: [MLXLMCommon.Chat.Message], tools: [ToolSpec], instructions: String,
+             reasoningEffort: ReasoningEffort) {
             self.messages = messages
             self.tools = tools
             self.instructions = instructions
+            self.reasoningEffort = reasoningEffort
         }
     }
 
@@ -155,7 +180,7 @@ final class ModelSessionWorker: Sendable {
         }
         let upstream = session.streamDetails(
             messages: request.input.messages, tools: request.input.tools,
-            instructions: request.input.instructions
+            instructions: request.input.instructions, reasoningEffort: request.input.reasoningEffort
         )
         let profile = session.profile
         let reader = Task {
@@ -184,7 +209,7 @@ final class ModelSessionWorker: Sendable {
             request.completion.resume(throwing: CancellationError())
             return
         }
-        let upstream = session.streamResponseEvents(to: request.prompt)
+        let upstream = session.streamResponseEvents(to: request.prompt, reasoningEffort: request.reasoningEffort)
         let reader = Task {
             for try await event in upstream {
                 // Re-enter next() to trigger upstream onTermination.
@@ -210,11 +235,12 @@ final class ModelSessionWorker: Sendable {
     func generate(
         prompt: String,
         output: AsyncThrowingStream<AIResponseEvent, Error>.Continuation,
-        cancellation: GenerationCancellation
+        cancellation: GenerationCancellation,
+        reasoningEffort: ReasoningEffort = .fast
     ) async throws {
         try await withCheckedThrowingContinuation { completion in
             let request = Request(
-                prompt: prompt, output: output,
+                prompt: prompt, reasoningEffort: reasoningEffort, output: output,
                 cancellation: cancellation, completion: completion
             )
             if case .terminated = requests.yield(.generate(request)) {
@@ -240,11 +266,13 @@ final class ModelSessionWorker: Sendable {
     func streamDetails(
         messages: [MLXLMCommon.Chat.Message],
         tools: [ToolSpec],
-        instructions: String
+        instructions: String,
+        reasoningEffort: ReasoningEffort = .fast
     ) -> AsyncThrowingStream<Generation, Error> {
         let (stream, output) = AsyncThrowingStream<Generation, Error>.makeStream()
         let cancellation = GenerationCancellation()
-        let input = StructuredInput(messages: messages, tools: tools, instructions: instructions)
+        let input = StructuredInput(messages: messages, tools: tools, instructions: instructions,
+                                    reasoningEffort: reasoningEffort)
         Task {
             do {
                 try await withCheckedThrowingContinuation { completion in

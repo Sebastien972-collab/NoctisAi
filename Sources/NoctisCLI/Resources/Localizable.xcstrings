@@ -87,13 +87,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "/help          Help\n/clear         Clear conversation context and input history\n/model         Show the active model\n/workspace     Show the authorized folder\n/workspace /absolute/path   Change folder after confirmation\n/workspace off             Revoke local access and restore Web search\n/permissions   Show permissions and limits\n/exit          Quit (exit and Ctrl+D also work)\n\nEnd a line with \\ to continue on the next line.\n↑/↓ arrows: session history · Ctrl+U: clear input\nCtrl+C: discard input or interrupt the response.\nWriting and system commands remain disabled."
+            "value": "/help          Help\n/clear         Clear conversation context and input history\n/model         Show the active model\n/reasoning     Show the reasoning mode\n/reasoning auto|fast|balanced|deep   Choose the mode for the next messages\n/workspace     Show the authorized folder\n/workspace /absolute/path   Change folder after confirmation\n/workspace off             Revoke local access and restore Web search\n/permissions   Show permissions and limits\n/exit          Quit (exit and Ctrl+D also work)\n\nEnd a line with \\ to continue on the next line.\n↑/↓ arrows: session history · Ctrl+U: clear input\nCtrl+C: discard input or interrupt the response.\nWriting and system commands remain disabled."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "/help          Aide\n/clear         Effacer le contexte et l’historique de saisie\n/model         Afficher le modèle actif\n/workspace     Afficher le dossier autorisé\n/workspace /chemin/absolu   Changer de dossier après confirmation\n/workspace off            Retirer l’accès local et retrouver la recherche Web\n/permissions   Afficher les autorisations et limites\n/exit          Quitter (exit et Ctrl+D fonctionnent aussi)\n\nTermine une ligne par \\ pour continuer sur la suivante.\nFlèches ↑/↓ : historique de session · Ctrl+U : effacer la ligne\nCtrl+C : abandonner la saisie ou interrompre la réponse.\nLes écritures et commandes système restent désactivées."
+            "value": "/help          Aide\n/clear         Effacer le contexte et l’historique de saisie\n/model         Afficher le modèle actif\n/reasoning     Afficher le mode de raisonnement\n/reasoning auto|fast|balanced|deep   Choisir le mode pour les prochains messages\n/workspace     Afficher le dossier autorisé\n/workspace /chemin/absolu   Changer de dossier après confirmation\n/workspace off            Retirer l’accès local et retrouver la recherche Web\n/permissions   Afficher les autorisations et limites\n/exit          Quitter (exit et Ctrl+D fonctionnent aussi)\n\nTermine une ligne par \\ pour continuer sur la suivante.\nFlèches ↑/↓ : historique de session · Ctrl+U : effacer la ligne\nCtrl+C : abandonner la saisie ou interrompre la réponse.\nLes écritures et commandes système restent désactivées."
           }
         }
       }
@@ -104,13 +104,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Usage: noctis [--workspace /absolute/path]\n  noctis --help       Show this help\n  noctis --version    Show the installed version\n  noctis doctor       Check the installation without loading the model\n  noctis update       Install the latest verified stable version\n  noctis update --check      Check without installing\n  noctis update --dev        Build main after confirmation\n  noctis update --rollback   Restore the previous version\n\nNo local folder is authorized by default.\n  noctis help         Show this help\n  noctis search iPhone Duo  Search the Web\n  noctis summarize https://...  Summarize a public HTTPS page\n  noctis ask \"question\"  One-shot answer\n  noctis review        Review the current directory (read-only)\n  noctis explain file.swift  Explain a local file\n  noctis tools doctor  Diagnose tools\n\nThe model loads only when you ask your first question."
+            "value": "Usage: noctis [--workspace /absolute/path] [--reasoning auto|fast|balanced|deep]\n  noctis --help       Show this help\n  noctis --version    Show the installed version\n  noctis doctor       Check the installation without loading the model\n  noctis update       Install the latest verified stable version\n  noctis update --check      Check without installing\n  noctis update --dev        Build main after confirmation\n  noctis update --rollback   Restore the previous version\n\nNo local folder is authorized by default.\n  noctis help         Show this help\n  noctis search iPhone Duo  Search the Web\n  noctis summarize https://...  Summarize a public HTTPS page\n  noctis ask \"question\"  One-shot answer\n  noctis review        Review the current directory (read-only)\n  noctis explain file.swift  Explain a local file\n  noctis tools doctor  Diagnose tools\n\n--reasoning auto|fast|balanced|deep: choose reasoning effort (default: auto).\nExample: noctis ask \"Hello\" --reasoning fast\nUse -- before a prompt containing literal options.\nThe model loads only when you ask your first question."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Utilisation : noctis [--workspace /chemin/absolu]\n  noctis --help       Afficher cette aide\n  noctis --version    Afficher la version installée\n  noctis doctor       Vérifier l’installation sans charger le modèle\n  noctis update       Installer la dernière version stable vérifiée\n  noctis update --check      Vérifier sans installer\n  noctis update --dev        Compiler main après confirmation\n  noctis update --rollback   Restaurer la version précédente\n\nAucun dossier local n'est autorisé par défaut.\n  noctis help         Afficher cette aide\n  noctis search iPhone Duo  Rechercher sur le Web\n  noctis summarize https://...  Résumer une page HTTPS publique\n  noctis ask \"question\"  Réponse ponctuelle\n  noctis review        Auditer le dossier courant (lecture seule)\n  noctis explain fichier.swift  Expliquer un fichier local\n  noctis tools doctor  Diagnostiquer les outils\n\nLe modèle est chargé à la première question uniquement."
+            "value": "Utilisation : noctis [--workspace /chemin/absolu] [--reasoning auto|fast|balanced|deep]\n  noctis --help       Afficher cette aide\n  noctis --version    Afficher la version installée\n  noctis doctor       Vérifier l’installation sans charger le modèle\n  noctis update       Installer la dernière version stable vérifiée\n  noctis update --check      Vérifier sans installer\n  noctis update --dev        Compiler main après confirmation\n  noctis update --rollback   Restaurer la version précédente\n\nAucun dossier local n'est autorisé par défaut.\n  noctis help         Afficher cette aide\n  noctis search iPhone Duo  Rechercher sur le Web\n  noctis summarize https://...  Résumer une page HTTPS publique\n  noctis ask \"question\"  Réponse ponctuelle\n  noctis review        Auditer le dossier courant (lecture seule)\n  noctis explain fichier.swift  Expliquer un fichier local\n  noctis tools doctor  Diagnostiquer les outils\n\n--reasoning auto|fast|balanced|deep : choisir le raisonnement (défaut : auto).\nExemple : noctis ask \"Bonjour\" --reasoning fast\nUtilise -- avant un prompt contenant des options littérales.\nLe modèle est chargé à la première question uniquement."
           }
         }
       }
@@ -1693,6 +1693,125 @@
           "stringUnit": {
             "state": "translated",
             "value": "Résultats limités."
+          }
+        }
+      }
+    },
+    "console.reasoning.automatic": {
+      "comment": "Sélection du raisonnement dans le CLI. Conserver les commandes telles quelles.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatique"
+          }
+        }
+      }
+    },
+    "console.reasoning.balanced": {
+      "comment": "Sélection du raisonnement dans le CLI. Conserver les commandes telles quelles.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Balanced"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Équilibré"
+          }
+        }
+      }
+    },
+    "console.reasoning.deep": {
+      "comment": "Sélection du raisonnement dans le CLI. Conserver les commandes telles quelles.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deep"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approfondi"
+          }
+        }
+      }
+    },
+    "console.reasoning.fast": {
+      "comment": "Sélection du raisonnement dans le CLI. Conserver les commandes telles quelles.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fast"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rapide"
+          }
+        }
+      }
+    },
+    "console.reasoning.invalid": {
+      "comment": "Sélection du raisonnement dans le CLI. Conserver les commandes telles quelles.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid mode. Use /reasoning auto|fast|balanced|deep."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode invalide. Utilise /reasoning auto|fast|balanced|deep."
+          }
+        }
+      }
+    },
+    "console.reasoning.resolved": {
+      "comment": "Sélection du raisonnement dans le CLI. Conserver les commandes telles quelles.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reasoning: %@ → %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raisonnement : %@ → %@"
+          }
+        }
+      }
+    },
+    "console.reasoning.selected": {
+      "comment": "Sélection du raisonnement dans le CLI. Conserver les commandes telles quelles.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reasoning: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raisonnement : %@"
           }
         }
       }

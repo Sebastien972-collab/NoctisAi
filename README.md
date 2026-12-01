@@ -2,23 +2,23 @@
 
 # Noctis 🌘
 
-Noctis is a personal command-line AI assistant, developed in Swift for macOS. This test branch runs **OpenAI gpt-oss-20b** locally on macOS with MLX. iOS keeps its existing **Ternary Bonsai 2 (4B)** model and generation settings.
+Noctis is a personal command-line AI assistant, developed in Swift for macOS. This branch runs **OpenAI gpt-oss-20b** locally on macOS with MLX and **Ternary Bonsai 2 (4B)** on iOS. Reasoning effort can be selected for each request without reloading model weights.
 
 The project includes streaming conversation and a `web_search` tool connected to SearXNG. Persistent memory and a Vapor API are not yet implemented.
 
 The package exposes the `Noctis` library, which can be imported into an application, the `NoctisAgent` library, and the `NoctisCLI` executable for the terminal.
 
-## GPT-OSS on Mac test branch
+## Adaptive inference on Mac and iOS
 
-The `test/gpt-oss-macos` branches in NoctisAi and
-[Fullmoon](https://github.com/Sebastien972-collab/fullmoon-ios/tree/test/gpt-oss-macos)
-are paired for this experiment. Fullmoon's package requirement names this Noctis branch;
+The `feat/adaptive-inference` branches in NoctisAi and
+[Fullmoon](https://github.com/Sebastien972-collab/fullmoon-ios/tree/feat/adaptive-inference)
+are paired for this feature. Fullmoon's package requirement names this Noctis branch;
 its committed `Package.resolved` records the exact Noctis revision.
 
 | Platform | Model | Behavior |
 | --- | --- | --- |
 | macOS | `mlx-community/gpt-oss-20b-MXFP4-Q8` | GPT-OSS text conversations and native Harmony tool calls |
-| iOS | `prism-ml/Ternary-Bonsai-2-4B-mlx-2bit` | Existing Bonsai model and non-thinking profile |
+| iOS | `prism-ml/Ternary-Bonsai-2-4B-mlx-2bit` | Bonsai with selectable thinking and bounded generation budgets |
 
 - GPT-OSS weights are approximately **12.1 GB**. The first load downloads them from
   [Hugging Face](https://huggingface.co/mlx-community/gpt-oss-20b-MXFP4-Q8); later loads reuse the cache.
@@ -26,12 +26,12 @@ its committed `Package.resolved` records the exact Noctis revision.
   buffers, macOS and other applications share that memory. Measure memory pressure locally.
 - The existing **mlx-swift-lm 3.33.0 / MLX Swift 0.33.0** dependency is retained.
   The `MLXLLM` product is linked on macOS only, and GPT-OSS loads through the text-model factory.
-- GPT-OSS uses `reasoning_effort=low`, temperature 1, top-p 1, a 4,096-token generation
+- GPT-OSS's fast mode uses `reasoning_effort=low`, temperature 1, top-p 1, a 4,096-token generation
   budget, a 12,288-token maximum KV cache and 256-token prefill chunks. The generation
   budget includes reasoning; this GPT profile exposes answer text and tool activity
   while keeping its analysis internal. Rendered input remains
   bounded to 6,144 tokens. These are conservative test settings, not measured performance claims.
-- iOS keeps the same model, temperature 0.7, top-p 0.8, top-k 20, presence penalty 1.5
+- iOS fast mode keeps the same model, temperature 0.7, top-p 0.8, top-k 20, presence penalty 1.5
   over 64 tokens, `enable_thinking=false` and 2,048-token generation budget.
   Fullmoon still explicitly selects `.mlx` on iOS.
 - GPT-OSS is **text-only**: it does not add native image or audio input to the Mac app.
@@ -42,11 +42,11 @@ To try the CLI on an Apple Silicon Mac:
 
 ```sh
 git fetch origin
-git switch --track origin/test/gpt-oss-macos
-swift run NoctisCLI
+git switch --track origin/feat/adaptive-inference
+swift run -c release NoctisCLI
 ```
 
-If the local branch already exists, use `git switch test/gpt-oss-macos` instead.
+If the local branch already exists, use `git switch feat/adaptive-inference` instead.
 The `/model` command must print `mlx-community/gpt-oss-20b-MXFP4-Q8` on macOS.
 For the app, open Fullmoon from the matching branch, resolve packages in Xcode and run
 on **My Mac**. Its status must show **gpt-oss-20b · MLX**. If Xcode uses a local package
@@ -61,6 +61,50 @@ Fullmoon's model selection follows its pinned Noctis revision. After switching v
 resolve the packages and check the model shown in settings. Model caches are kept
 separate; switching branches does not delete downloaded weights or conversations.
 
+### Choosing reasoning effort
+
+The CLI and Fullmoon select `ReasoningEffort` per user turn. `automatic` uses a small,
+deterministic French/English routing policy, without another model call. It favors
+`fast` unless the request signals comparison, research, or deeper analysis. It is a
+heuristic, not a classifier that guarantees the right choice; manual selection wins.
+
+| Mode | GPT-OSS on Mac | Bonsai on iOS | Maximum generated tokens, Mac / iOS |
+| --- | --- | --- | --- |
+| `fast` | `reasoning_effort=low` | Thinking off, existing sampler | 4,096 / 2,048 |
+| `balanced` | `reasoning_effort=medium` | Thinking on | 6,144 / 8,192 |
+| `deep` | `reasoning_effort=high` | Thinking on with a larger budget | 8,192 / 12,288 |
+| `auto` | Resolves once for the user's request | Resolves once for the user's request | Selected mode's limit |
+
+Budgets include reasoning and answer tokens. Bonsai has an on/off thinking setting,
+not three native effort levels. Its thinking sampler uses temperature 1, top-p 0.95,
+top-k 20, presence penalty 1, repetition penalty 1, and 64-token penalty windows,
+following the [publisher's guidance](https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-mlx-2bit).
+The GPT levels follow the [GPT-OSS model card](https://huggingface.co/openai/gpt-oss-20b).
+These are bounded starting settings, not measured speed or quality guarantees.
+GPT-OSS Deep raises the KV limit to 16,384 tokens so the 6,144-token input and
+8,192-token output can fit together. Fast and Balanced retain the 12,288-token
+limit. Bonsai thinking uses a 20,480-token limit. Measure the resulting memory
+pressure on the target device before choosing a default for prolonged use.
+
+```sh
+noctis ask "Traduis ce texte en anglais : Bonjour." --reasoning fast
+noctis ask "Compare ces deux architectures Swift." --reasoning balanced
+noctis ask "Analyse cette fuite mémoire et propose une correction." --reasoning deep
+noctis --reasoning auto
+```
+
+In an interactive session, `/reasoning` shows the current mode and
+`/reasoning auto|fast|balanced|deep` selects it for subsequent turns. Changing modes
+does not download or reload weights. Tool continuations and context-reduction retries
+keep the same resolved choice for the entire user turn. The prompt cache must still
+reconcile any changed template or prefix; retaining weights does not eliminate prefill.
+An exhausted generation budget remains an explicit incomplete-response error.
+
+`fast` preserves the previously configured low/off reasoning: adding a selector does
+not make that baseline inherently faster. Compare first-text latency, total response
+time, memory pressure and answer quality in a Release build on the target device.
+See [the validation procedure](docs/adaptive-inference.md) for controlled comparisons.
+
 ## SwiftPM consumers and releases
 
 `NoctisAgent` is an internal target of this package, using the sources under
@@ -74,7 +118,7 @@ on branch-based or local-path packages. Keep all remote dependencies versioned
 when preparing a Noctis release.
 
 The existing `0.1.0` tag still contains the old manifest and is not repaired by
-this branch. The paired Fullmoon test branch follows `test/gpt-oss-macos`,
+this branch. The paired Fullmoon branch follows `feat/adaptive-inference`,
 with its resolved Noctis commit recorded in the app's package lock. A production
 consumer using SemVer will need a newly validated release. Do not move `0.1.0`;
 publish a new tag only after release validation.
@@ -831,7 +875,7 @@ xcodebuild -scheme Noctis-Package -destination 'platform=macOS' -skipMacroValida
 The beta retains the existing three execution paths and public `AIModelService` signatures.
 All loaded MLX models use a bounded processor before every prefill, including continuations after tools:
 256 KiB serialized input (instructions, messages, tool arguments and schemas), at most 6,144 input tokens,
-and the profile's output limit (4,096 tokens for GPT-OSS, 2,048 otherwise). A smaller model window lowers
+and the selected profile's output limit (up to 8,192 tokens for GPT-OSS and 12,288 for Bonsai thinking). A smaller model window lowers
 the input budget. If the processor rejects an AgentLoop request before generation, the MLX client tries
 up to three smaller provider requests: shorter Web excerpts, then fewer complete older user turns.
 Source URLs, trust labels, the latest question and its tool-call/result pairs are preserved. Saved

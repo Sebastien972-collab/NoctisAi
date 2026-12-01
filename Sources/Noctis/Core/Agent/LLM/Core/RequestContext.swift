@@ -72,6 +72,8 @@ public enum OpenAIChatCustomToolGrammarSyntax: String, Sendable, Equatable, Coda
 public struct RequestContext: Sendable {
     var modelLease: UUID?
     var agentTrace: AgentTraceScope?
+    /// Local inference preference; ignored by providers without a supported control.
+    public var reasoningEffort: ReasoningEffort?
     public let extraFields: [String: JSONValue]
     public let onResponse: (@Sendable (HTTPURLResponse) -> Void)?
     /// Invoked synchronously for each live stream event; replayed events bypass it.
@@ -85,11 +87,13 @@ public struct RequestContext: Sendable {
         onStreamEvent: (@Sendable (StreamEvent) -> Void)? = nil,
         onStreamComplete: (@Sendable (StreamCompletion) -> Void)? = nil,
         openAIChat: OpenAIChatRequestOptions? = nil,
+        reasoningEffort: ReasoningEffort? = nil,
         ) {
         self.extraFields = extraFields
         self.onResponse = onResponse
         self.onStreamEvent = onStreamEvent
         self.onStreamComplete = onStreamComplete
         self.openAIChat = openAIChat
+        self.reasoningEffort = reasoningEffort
     }
 }

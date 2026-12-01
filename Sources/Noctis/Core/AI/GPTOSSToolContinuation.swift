@@ -11,18 +11,21 @@ final class GPTOSSToolContinuation: Sendable {
         let messages: [Data]
         let tools: Data
         let instructions: String
+        let reasoningEffort: ReasoningEffort
     }
 
     private struct Pending: Sendable {
         let messages: [Data]
         let tools: Data
         let instructions: String
+        let reasoningEffort: ReasoningEffort
         let callID: String
         let toolName: String
 
         func matches(_ request: Request, result: Message) -> Bool {
             request.messages.dropLast().elementsEqual(messages)
                 && request.tools == tools && request.instructions == instructions
+                && request.reasoningEffort == reasoningEffort
                 && result["role"] as? String == "tool"
                 && result["tool_call_id"] as? String == callID
                 && result["name"] as? String == toolName
@@ -36,7 +39,8 @@ final class GPTOSSToolContinuation: Sendable {
 
     private let state = OSAllocatedUnfairLock(initialState: State())
 
-    func begin(messages: [MLXLMCommon.Chat.Message], tools: [ToolSpec], instructions: String)
+    func begin(messages: [MLXLMCommon.Chat.Message], tools: [ToolSpec], instructions: String,
+               reasoningEffort: ReasoningEffort = .fast)
     -> (request: Request, canReuseSession: Bool)? {
         guard !messages.isEmpty,
               messages.allSatisfy({ $0.images.isEmpty && $0.videos.isEmpty && $0.audios.isEmpty }) else {
@@ -49,7 +53,8 @@ final class GPTOSSToolContinuation: Sendable {
             invalidate()
             return nil
         }
-        let request = Request(messages: signatures, tools: toolSignature, instructions: instructions)
+        let request = Request(messages: signatures, tools: toolSignature, instructions: instructions,
+                              reasoningEffort: reasoningEffort)
         return state.withLock {
             let canReuse = $0.pending?.matches(request, result: result) == true
             $0 = State(requestID: request.id)
@@ -105,7 +110,8 @@ final class GPTOSSToolContinuation: Sendable {
               let signature = try? Self.signature(DefaultMessageGenerator().generate(
                 message: .assistant(content, toolCalls: calls))) else { return }
         let pending = Pending(messages: request.messages + [signature], tools: request.tools,
-                              instructions: request.instructions, callID: id, toolName: call.function.name)
+                              instructions: request.instructions, reasoningEffort: request.reasoningEffort,
+                              callID: id, toolName: call.function.name)
         state.withLock {
             guard $0.requestID == request.id else { return }
             $0.pending = pending
