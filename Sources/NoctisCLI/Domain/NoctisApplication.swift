@@ -244,21 +244,6 @@ final class NoctisApplication {
         return true
     }
 
-    private func handleReasoningCommand(_ prompt: String) -> Bool {
-        let arguments = prompt.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard arguments.first == "/reasoning" else { return false }
-        if arguments.count == 1 {
-            CLIReasoningOptions.display(CLIReasoningOptions.status(selected: reasoningEffort))
-        } else if arguments.count == 2, let selected = CLIReasoningOptions.parse(arguments[1]) {
-            reasoningEffort = selected
-            CLIReasoningOptions.display(CLIReasoningOptions.status(selected: selected))
-        } else {
-            CLIReasoningOptions.display(String(localized: "console.reasoning.invalid", defaultValue:
-                "Mode invalide. Utilise /reasoning auto|fast|balanced|deep.", bundle: .module))
-        }
-        return true
-    }
-
     private func handleWorkspaceCommand(_ prompt: String) async -> Bool {
         if prompt.hasPrefix("/workspace ") {
             await changeWorkspace(String(prompt.dropFirst("/workspace ".count)))
@@ -294,6 +279,21 @@ final class NoctisApplication {
 }
 
 private extension NoctisApplication {
+    func handleReasoningCommand(_ prompt: String) -> Bool {
+        let arguments = prompt.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard arguments.first == "/reasoning" else { return false }
+        if arguments.count == 1 {
+            CLIReasoningOptions.display(CLIReasoningOptions.status(selected: reasoningEffort))
+        } else if arguments.count == 2, let selected = CLIReasoningOptions.parse(arguments[1]) {
+            reasoningEffort = selected
+            CLIReasoningOptions.display(CLIReasoningOptions.status(selected: selected))
+        } else {
+            CLIReasoningOptions.display(String(localized: "console.reasoning.invalid", defaultValue:
+                "Mode invalide. Utilise /reasoning auto|fast|balanced|deep.", bundle: .module))
+        }
+        return true
+    }
+
     static func presentToolActivity(_ updates: [CLIToolActivity.Update], hasPending: Bool,
                                     renderer: inout TerminalMarkdown, console: ConsoleInterface,
                                     progress: CLIResponseProgress) {

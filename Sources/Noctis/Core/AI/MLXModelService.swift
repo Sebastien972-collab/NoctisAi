@@ -15,6 +15,12 @@ import HuggingFace
 import Tokenizers
 import MLXHuggingFace
 
+private struct MLXResponse: Sendable {
+    let stream: AsyncThrowingStream<AIResponseEvent, Error>
+    let cancellation: GenerationCancellation
+    let task: Task<Void, Never>
+}
+
 public actor MLXModelService: AIModelService, WorkspaceAuthorizing {
     public enum LoadState: Equatable, Sendable {
         case notLoaded, loading, loaded, failed
@@ -224,11 +230,7 @@ public actor MLXModelService: AIModelService, WorkspaceAuthorizing {
         await response.task.value
     }
 
-    private func startGeneration(prompt: String, reasoningEffort: ReasoningEffort = .fast) throws -> (
-        stream: AsyncThrowingStream<AIResponseEvent, Error>,
-        cancellation: GenerationCancellation,
-        task: Task<Void, Never>
-    ) {
+    private func startGeneration(prompt: String, reasoningEffort: ReasoningEffort = .fast) throws -> MLXResponse {
         try Task.checkCancellation()
         guard let worker else { throw MLXModelServiceError.modelNotLoaded }
         guard generation == nil, !isResetting, !isAgentGenerating else {
@@ -257,7 +259,7 @@ public actor MLXModelService: AIModelService, WorkspaceAuthorizing {
             output.finish(throwing: failure)
         }
         generation = task
-        return (stream, cancellation, task)
+        return MLXResponse(stream: stream, cancellation: cancellation, task: task)
     }
 
     public func respond(

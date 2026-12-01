@@ -65,6 +65,11 @@ public final class NoctisCLIAgent: Sendable {
         var recoveryHistory: [ChatMessage]?
         var lastRunID: RunID?
     }
+    private struct Turn: Sendable {
+        let prompt: String
+        let history: [ChatMessage]
+        let reasoningEffort: ReasoningEffort
+    }
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     public var recoveryHistory: [ChatMessage]? { state.withLock { $0.recoveryHistory } }
@@ -127,9 +132,9 @@ public final class NoctisCLIAgent: Sendable {
                 let runID = RunID()
                 state.lastRunID = runID
                 state.recoveryHistory = nil
+                let turn = Turn(prompt: prompt, history: history, reasoningEffort: effort)
                 let task = Task {
-                    await run(prompt: prompt, history: history, runID: runID, lease: lease,
-                              output: output, reasoningEffort: effort)
+                    await run(turn: turn, runID: runID, lease: lease, output: output)
                 }
                 state.task = task
                 output.onTermination = { _ in task.cancel() }
@@ -139,24 +144,23 @@ public final class NoctisCLIAgent: Sendable {
 
     private typealias Output = AsyncThrowingStream<StreamEvent, Error>.Continuation
 
-    private func run(prompt: String, history: [ChatMessage], runID: RunID, lease: UUID, output: Output,
-                     reasoningEffort: ReasoningEffort) async {
+    private func run(turn: Turn, runID: RunID, lease: UUID, output: Output) async {
         let trace = AgentTraceScope(recorder: traceRecorder, runID: runID)
-        let options = invocation(trace: trace, runID: runID, lease: lease, reasoningEffort: reasoningEffort)
+        let options = invocation(trace: trace, runID: runID, lease: lease, reasoningEffort: turn.reasoningEffort)
         let context = NoctisToolContext(dispatcher: NoctisToolDispatcher(registry: registry, web: web,
-                                                                      userPrompt: prompt), trace: trace)
+                                                                      userPrompt: turn.prompt), trace: trace)
         let (events, continuation) = AsyncThrowingStream<StreamEvent, Error>.makeStream()
         trace.record(.runStarted)
         let producer = Task {
             do {
                 try Task.checkCancellation()
-                try await agent.performStream(userMessage: .user(prompt), history: history,
+                try await agent.performStream(userMessage: .user(turn.prompt), history: turn.history,
                                               context: context, options: options, continuation: continuation)
             } catch { continuation.finish(throwing: error) }
         }
         // Drain already committed events on cancellation (a completed tool result belongs to this turn).
         let consumer = Task {
-            var transcript = RunTranscript(initial: history + [.user(prompt)])
+            var transcript = RunTranscript(initial: turn.history + [.user(turn.prompt)])
             do {
                 for try await event in events {
                     transcript.observe(event)
@@ -173,7 +177,7 @@ public final class NoctisCLIAgent: Sendable {
         await producer.value
         let error = failure ?? (Task.isCancelled && observed.final == nil ? CancellationError() : nil)
         let rejected = error as? MLXModelServiceError == .contextLimit || error as? AgentError == .contextLimit
-        let recovered = rejected ? history : observed.final ?? observed.interrupted(error: error)
+        let recovered = rejected ? turn.history : observed.final ?? observed.interrupted(error: error)
         if let error {
             trace.record(error is CancellationError ? .runCancelled : .runFailed,
                          reason: AgentTraceEvent.Reason.classify(error))

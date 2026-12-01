@@ -75,8 +75,8 @@ struct CLIReasoningTests {
             #expect(await service.efforts == [.deep])
             #expect(await service.loadCount == 1)
         }
-        let output = String(decoding: result.standardOutputContent, as: UTF8.self)
-        let errorOutput = String(decoding: result.standardErrorContent, as: UTF8.self)
+        let output = try #require(String(bytes: result.standardOutputContent, encoding: .utf8))
+        let errorOutput = try #require(String(bytes: result.standardErrorContent, encoding: .utf8))
         #expect(output.contains("Réponse test"))
         #expect(!output.contains("Raisonnement interne du test"))
         #expect(!output.contains(CLIReasoningOptions.status(selected: .deep)))

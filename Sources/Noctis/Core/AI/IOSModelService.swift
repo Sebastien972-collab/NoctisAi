@@ -3,6 +3,12 @@
 import Foundation
 import NoctisAgent
 
+private struct IOSResponseInput: Sendable {
+    let prompt: String
+    let history: [ChatMessage]
+    let reasoningEffort: ReasoningEffort
+}
+
 /// iOS entry point for local inference. Provider selection is fixed after a successful load.
 public actor IOSModelService: AIModelService, WorkspaceAuthorizing {
     public let preference: IOSModelPreference
@@ -250,11 +256,10 @@ extension IOSModelService {
             throw CancellationError()
         }
         let id = UUID()
-        let history = conversationHistory
+        let input = IOSResponseInput(prompt: prompt, history: conversationHistory, reasoningEffort: reasoningEffort)
         let (stream, output) = AsyncThrowingStream<AIResponseEvent, Error>.makeStream()
         let task = Task {
-            await produce(prompt: prompt, history: history, agent: agent, id: id,
-                          output: output, reasoningEffort: reasoningEffort)
+            await produce(input: input, agent: agent, id: id, output: output)
         }
         let active = ActiveGeneration(id: id, agent: agent, task: task)
         generation = active
@@ -268,14 +273,13 @@ extension IOSModelService {
     }
 
     private func produce(
-        prompt: String, history: [ChatMessage], agent: NoctisCLIAgent, id: UUID,
-        output: AsyncThrowingStream<AIResponseEvent, Error>.Continuation,
-        reasoningEffort: ReasoningEffort
+        input: IOSResponseInput, agent: NoctisCLIAgent, id: UUID,
+        output: AsyncThrowingStream<AIResponseEvent, Error>.Continuation
     ) async {
         // The reader drains committed events after cancellation, preserving completed tool results.
         let reader = Task {
-            await Self.readEvents(prompt: prompt, history: history, agent: agent,
-                                  output: output, reasoningEffort: reasoningEffort)
+            await Self.readEvents(prompt: input.prompt, history: input.history, agent: agent,
+                                  output: output, reasoningEffort: input.reasoningEffort)
         }
         let (transcript, failure) = await withTaskCancellationHandler {
             await reader.value
@@ -284,7 +288,7 @@ extension IOSModelService {
         _ = await agent.settledHistory()
         let error: (any Error)? = Task.isCancelled && !transcript.completed ? CancellationError() : failure
         if generation?.id == id {
-            conversationHistory = Self.preservesPriorHistory(error) ? history : transcript.settled(error: error)
+            conversationHistory = Self.preservesPriorHistory(error) ? input.history : transcript.settled(error: error)
             generation = nil
         }
         output.finish(throwing: error)
