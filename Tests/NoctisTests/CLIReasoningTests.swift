@@ -126,7 +126,8 @@ struct CLIReasoningTests {
 }
 
 private func runReasoningCLI(input: String, service: ReasoningCLIService) async throws {
-    try #require(ExitTest.current != nil)
+    let isChild = ExitTest.current != nil
+    try #require(isChild)
     let pipe = Pipe()
     try #require(dup2(pipe.fileHandleForReading.fileDescriptor, STDIN_FILENO) >= 0)
     try pipe.fileHandleForWriting.write(contentsOf: Data(input.utf8))
