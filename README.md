@@ -233,10 +233,50 @@ revokes both Web tools and resets history. A URL appearing only inside a retriev
 become authorized. For a later turn, supply the URL again or perform a fresh search.
 
 Limits: two page requests and two extractions concurrently, four page calls per turn, 2 MiB per
-body, 15-second request/30-second network deadline, and up to 20,000 characters/64 KiB of extracted
-text returned to the model. Unavailable, redirected, untrusted-TLS or unsupported pages produce
+body and a 15-second request/30-second network deadline. Extraction is bounded to 20,000 characters;
+the tool sends at most 3,000 characters / 8,192 bytes of page content to the model and marks
+shortened content as truncated. Context recovery can shorten it further. Unavailable, redirected,
+untrusted-TLS or unsupported pages produce
 errors. The tool is omitted when TLS initialization is unavailable or the host disables it.
 See [WEB_SECURITY.md](WEB_SECURITY.md) for the exact architecture, tests and remaining limitations.
+
+### Research, summaries and visible tool activity
+
+Noctis receives distinct instructions for discovering sources, reading selected pages and summarizing
+the evidence it actually received. For a news request, it should prefer the original source, check the
+requested period, read useful authorized pages when page access is available, and cite the sources used
+next to the supported claims. A contributor's recommendation must remain a recommendation; it must not
+be turned into a company announcement. Missing specifications, numbers or release dates stay unknown.
+
+`web_search` returns at most five **search snippets**, not full articles. Its optional `time_range`
+argument accepts `day`, `month` or `year`. SearXNG receives that filter; individual engines may ignore
+it. A `day` request is a recent search window, not proof that each result was published on the user's
+calendar day. Noctis must distinguish publication dates, event dates and the time a source was retrieved.
+The result envelope reports a filter as requested or unsupported, never as verified. Existing custom
+search services remain compatible and report unsupported until they implement the range-aware method
+and advertise support. See the [SearXNG search API](https://docs.searxng.org/dev/search_api.html).
+
+Tool results identify `search_snippet` versus `page_excerpt` and carry a retrieval timestamp, truncation
+flags and a source publication date when valid metadata is available. Page excerpts also retain the
+publisher and author metadata when present. Missing dates are not inferred from URLs or search terms.
+These fields are untrusted source metadata; they help attribution but do not certify factual accuracy.
+
+The CLI displays the submitted search query, returned snippet count, consulted domain, received page
+excerpt length and any truncation or tool failure. It does not print page bodies, raw tool JSON or the
+model's private analysis in these activity lines. Page activity displays the domain rather than URL
+paths, credentials or query strings. `noctis --help` explains the tool roles and workspace restrictions.
+
+For example:
+
+```sh
+noctis ask "Fais une revue des actualités tech du jour : trois informations, avec leurs dates et sources."
+noctis ask "Résume cette page et distingue les faits des recommandations de l'auteur : https://www.swift.org/blog/"
+```
+
+If only snippets or partial pages are available, the answer should say so. Instructions and metadata
+improve the research contract; they do not guarantee that the local model will follow it correctly.
+Validate actual tool calls, dates, attribution and every numerical claim against the cited text when
+qualifying a model. The [beta protocol](BETA_QUALIFICATION.md) includes that manual check.
 
 ### Workspace and permissions
 
@@ -791,26 +831,33 @@ xcodebuild -scheme Noctis-Package -destination 'platform=macOS' -skipMacroValida
 The beta retains the existing three execution paths and public `AIModelService` signatures.
 All loaded MLX models use a bounded processor before every prefill, including continuations after tools:
 256 KiB serialized input (instructions, messages, tool arguments and schemas), at most 6,144 input tokens,
-and 2,048 generated tokens. A smaller model window lowers the input budget. Context overflow is an
-explicit error; no automatic summarization or history pruning is enabled in the standard CLI.
+and the profile's output limit (4,096 tokens for GPT-OSS, 2,048 otherwise). A smaller model window lowers
+the input budget. If the processor rejects an AgentLoop request before generation, the MLX client tries
+up to three smaller provider requests: shorter Web excerpts, then fewer complete older user turns.
+Source URLs, trust labels, the latest question and its tool-call/result pairs are preserved. Saved
+conversation history is unchanged. The same rendered-token guard checks every attempt; irreducible
+requests still fail explicitly. No model-generated summary or already-started response is retried.
 
 A shared generation lease prevents concurrent use of the same weights through chat, AgentLoop and
 workspace task APIs. Permission changes invalidate existing model clients and task runtimes. Completed
-tool exchanges remain inspectable after interruption. The CLI displays terminal `finish` content once
-and reports incomplete runs explicitly. Web URLs supplied in the current question are authorized for
+tool exchanges remain inspectable after interruption. Local clients return natural final text without
+an advertised synthetic `finish` schema; deliberately requested JSON is preserved. Clients requiring
+explicit terminal calls still receive `finish`, and its answer is displayed once. The CLI reports
+incomplete runs explicitly. Web URLs supplied in the current question are authorized for
 that response only; page content cannot grant access to another URL. A search returning no sources
 ends the response with the typed `noSearchResults` outcome. The model cannot retry that empty result;
 accepted history is retained so the caller can start a new request.
 
-Ordinary tests do not load model weights. The opt-in qualification suite runs twenty fixed scenarios,
-a conversation of up to thirty turns and three cancellation/recovery cycles. It reports timings,
+Ordinary tests do not load model weights. The opt-in qualification suite runs twenty-one fixed scenarios,
+a controlled multi-step Web task, a conversation of up to thirty turns and three cancellation/recovery cycles.
+It checks plain greetings and deliberately requested JSON separately, and reports timings,
 observed tool outcomes, token counts and MLX peak allocation without recording prompt or result bodies:
 
 ```sh
 NOCTIS_REAL_MODEL_TESTS=1 swift test -c release --filter RealModelQualificationTests
 ```
 
-This suite uses a controlled empty search provider; it does not certify live SearXNG. Its explicit
+This suite uses controlled empty and nonempty search providers; it does not certify live SearXNG. Its explicit
 public page scenario needs a network connection. Successful completion is not a semantic quality audit.
 Device tests, signed distribution tests, license notices and at least seven days of private beta
 observation remain separate release gates. Do not interpret source availability or a successful

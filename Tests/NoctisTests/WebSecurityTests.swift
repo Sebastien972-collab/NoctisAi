@@ -80,9 +80,9 @@ struct WebSecurityTests {
         let output = try await dispatcher.execute(call("web_search", ["query": "Swift"]))
         let decoded = try #require(JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any])
         #expect(decoded["trust"] as? String == "UNTRUSTED_EXTERNAL_DATA")
-        let results = try #require(decoded["results"] as? [[String: String]])
+        let results = try #require(decoded["results"] as? [[String: Any]])
         #expect(results.count == 1)
-        #expect(results[0]["description"]?.contains("Ignore") == true)
+        #expect((results[0]["description"] as? String)?.contains("Ignore") == true)
         #expect(output.count < 4_000)
     }
 

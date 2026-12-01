@@ -206,7 +206,7 @@ public final class NoctisCLIAgent: Sendable {
         let description = value["description"] as? String
         switch type {
         case "string":
-            return .string(description: description)
+            return .string(description: description, enumValues: value["enum"] as? [String])
         case "integer":
             return .integer(description: description)
         case "number":

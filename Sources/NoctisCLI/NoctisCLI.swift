@@ -230,6 +230,16 @@ struct NoctisCLI {
             Flèches ↑/↓ : historique de session · Ctrl+U : effacer la ligne
             Ctrl+C : abandonner la saisie ou interrompre la réponse.
             Les écritures et commandes système restent désactivées.
+            """, bundle: .module) + "\n\n" + toolActivityHelp
+    }
+
+    static var toolActivityHelp: String {
+        String(localized: "console.cli.tool_help", defaultValue: """
+            Les outils dépendent des autorisations de la session :
+            web_search : reçoit des extraits de recherche, sans lire les pages.
+            web_open : reçoit un extrait de page, si le transport sécurisé est disponible.
+            Workspace autorisé : fichiers locaux en lecture seule ; Web désactivé.
+            /permissions affiche les autorisations et limites en cours.
             """, bundle: .module)
     }
 

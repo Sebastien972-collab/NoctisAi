@@ -17,7 +17,9 @@ struct CLILocalizationTests {
         for key in ["console.cli.usage", "console.cli.interactive_help", "Latest stable version:",
                     "An update is available.", "Unsafe installation path.",
                     "console.permissions.summary", "console.workspace.confirm",
-                    "console.workspace.explicit_flag", "console.history.cleared", "console.status.cancelled"] {
+                    "console.workspace.explicit_flag", "console.history.cleared", "console.status.cancelled",
+                    "console.cli.tool_help", "console.tool.search.query", "console.tool.search.results",
+                    "console.tool.page.received", "console.tool.page.failed", "console.tool.truncated"] {
             #expect(bundle.localizedString(forKey: key, value: "__missing__", table: "Localizable") != "__missing__")
         }
     }

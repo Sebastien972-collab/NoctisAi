@@ -22,10 +22,20 @@ Never move an existing tag. Publish a new compatible SemVer tag only after all g
 
 ## Real model protocol
 
-Use Release builds. Keep the configured Ministral 14B Mac / 3B iOS models. Run the fixed twenty scenarios
-in `RealModelQualificationTests`, then thirty sequential short exchanges and three cancel/resume cycles.
+Use Release builds and keep the model configured for the tested platform. Run the fixed twenty-one scenarios
+and controlled multi-step Web task in `RealModelQualificationTests`, then thirty sequential short exchanges
+and three cancel/resume cycles. Check that greetings are plain text and explicitly requested JSON stays intact.
 Reaching the context limit must be reported clearly; it is not permission to erase the previous history.
 Check natural answers and source grounding manually in addition to observing successful tool execution.
+
+For a dated news review, record the complete CLI activity and final answer, then inspect each cited
+source. Require a visible page read for claims relying on article details, or an explicit statement that
+the answer relies only on search snippets. Check publication date against the requested day separately
+from the event date and retrieval timestamp. A requested search filter is not evidence that all results
+fall within that period. Verify every number, unit, comparison baseline and release date in the received
+text, and distinguish an author's opinion or proposal from a company announcement. Include a source
+with no publication date, a truncated article and a failed page read; unknown or unread material must
+remain identified as such. A successful search or a clean context-limit test does not pass this check.
 
 The automated Mac suite uses a controlled search service. Separately test real SearXNG startup,
 search results, unavailable runtime, offline failure and cancellation. After a complete cached model

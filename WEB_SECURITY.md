@@ -75,9 +75,11 @@ Extraction runs off the caller/UI executor, at most two jobs simultaneously. Swi
 its document is passed directly to SwiftReadability. Before parsing, input with over 20,000 '<'
 markers is conservatively rejected; after parsing an iterative walk caps all nodes at 20,000 and
 DOM depth at 128 before Readability transforms the tree. Existing Readability extensions remain.
-Unused extracted HTML serialization is skipped: only title and main text are needed.
-The model receives at most 20,000 content characters/64 KiB and 512 title characters/2 KiB, with
-an accurate truncation flag. Empty bounded output is rejected. These limits reduce model context
+Unused extracted HTML serialization is skipped. Extraction retains at most 20,000 main-text characters;
+the model receives at most 3,000 content characters/8,192 bytes and 512 title characters/2 KiB, with
+a truncation flag for shortened fields. Context recovery may further reduce the model-facing excerpt.
+Publication, publisher, author and descriptive metadata are optional and separately bounded at tool
+serialization. Empty bounded output is rejected. These limits reduce model context
 cost and allocation pressure; no claim of a measured speedup or OS-wide memory ceiling is made.
 
 ### Model-facing controls and prompts
@@ -93,8 +95,14 @@ or retrieved page text do not expand that set. URL query changes require their o
 The set resets every turn. Page calls are capped at four, within the existing eight total tool calls.
 Workspace mode declares neither Web tool and the per-turn dispatcher rejects both.
 
-The page result is JSON with `trust: UNTRUSTED_EXTERNAL_DATA`, `status: retrieved`, verified URL,
-title, extracted content and `isTruncated`. Structured encoding prevents structural envelope escape;
+The page result is JSON with `trust: UNTRUSTED_EXTERNAL_DATA`, `status: retrieved`, the authorized URL,
+title, extracted content and `isTruncated`. It identifies `evidenceType: page_excerpt` and the retrieval
+timestamp, distinct from a source-supplied publication date. When present, the source's publication
+date, site name, description and byline remain untrusted metadata; valid formatting is not proof of
+accuracy. Search results similarly identify their content as `search_snippet`, preserve valid source
+dates and report the returned result count and truncation. A requested temporal search filter is
+reported as requested or unsupported, without guaranteeing individual engine support or freshness.
+Structured encoding prevents structural envelope escape;
 this label is not a model-behavior guarantee. Permanent security instructions explicitly reject page
 requests to call tools, search secrets, change rules/language, hide information or split secrets across
 requests. Reading/translating such instructions treats them as content. Failures are normalized and

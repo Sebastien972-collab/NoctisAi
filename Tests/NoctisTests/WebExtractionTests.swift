@@ -3,7 +3,9 @@ import Testing
 @testable import Noctis
 
 struct WebExtractionTests {
-    private let paragraph = String(repeating: "Un article détaillé, avec du contenu Unicode : café 日本語 👩🏽‍💻. ", count: 30)
+    private let paragraph = String(
+        repeating: "Un article détaillé, avec du contenu Unicode : café 日本語 👩🏽‍💻. ", count: 30
+    )
 
     private func extract(_ html: String, maximum: Int = 20_000,
                          contentType: String = "text/html; charset=utf-8",
@@ -16,7 +18,9 @@ struct WebExtractionTests {
     }
 
     @Test func articleAndUnicode() throws {
-        let page = try extract("<html><head><title>Mon article</title></head><body><article><p>\(paragraph)</p></article></body></html>")
+        let html = "<html><head><title>Mon article</title></head>"
+            + "<body><article><p>\(paragraph)</p></article></body></html>"
+        let page = try extract(html)
         #expect(page.title.contains("Mon article"))
         #expect(page.content.contains("日本語"))
         #expect(page.content.contains("👩🏽‍💻"))
@@ -30,7 +34,37 @@ struct WebExtractionTests {
         #expect(!page.content.isEmpty)
     }
 
-    @Test(arguments: ["", "   ", "<html><body></body></html>", "<html><head><script>doSomething()</script></head></html>"])
+    @Test func publicationAndAuthorMetadataSurviveArticleExtraction() throws {
+        let html = """
+        <html><head><title>Article daté</title>
+        <meta property="article:published_time" content="2026-11-26T10:00:00+01:00">
+        <meta property="article:modified_time" content="2026-11-29T10:00:00+01:00">
+        <meta property="og:site_name" content="Journal de test">
+        <meta name="author" content="Camille Exemple">
+        <meta name="description" content="Résumé fourni par la page.">
+        </head><body><article><p>\(paragraph)</p></article></body></html>
+        """
+        let page = try extract(html)
+        #expect(page.publishedDate == "2026-11-26T10:00:00+01:00")
+        #expect(page.siteName == "Journal de test")
+        #expect(page.byline == "Camille Exemple")
+        #expect(page.excerpt == "Résumé fourni par la page.")
+        #expect(page.content.contains("日本語"))
+    }
+
+    @Test func missingOrMalformedPublicationMetadataDoesNotInventADate() throws {
+        for value in ["", "not a date", "2026-02-30"] {
+            let html = """
+            <html><head><meta property="article:published_time" content="\(value)">
+            <meta property="article:modified_time" content="2026-11-29T10:00:00Z"></head>
+            <body><article><p>\(paragraph)</p></article></body></html>
+            """
+            #expect(try extract(html).publishedDate == nil)
+        }
+    }
+
+    @Test(arguments: ["", "   ", "<html><body></body></html>",
+                      "<html><head><script>doSomething()</script></head></html>"])
     func noContent(_ html: String) {
         #expect(throws: WebPageError.noContent) { try extract(html) }
     }
@@ -47,13 +81,16 @@ struct WebExtractionTests {
     }
 
     @Test func windowsEncoding() throws {
-        let html = "<html><body><article><p>" + String(repeating: "Un café, un résumé et une histoire. ", count: 50) + "</p></article></body></html>"
+        let html = "<html><body><article><p>"
+            + String(repeating: "Un café, un résumé et une histoire. ", count: 50) + "</p></article></body></html>"
         let page = try extract(html, contentType: "text/html; charset=windows-1252", encoding: .windowsCP1252)
         #expect(page.content.contains("café"))
     }
 
     @Test func unsupportedEncodingAndMIME() {
-        #expect(throws: WebPageError.invalidEncoding) { try extract("hello", contentType: "text/html; charset=made-up") }
+        #expect(throws: WebPageError.invalidEncoding) {
+            try extract("hello", contentType: "text/html; charset=made-up")
+        }
         #expect(throws: WebPageError.unsupportedContentType) { try extract("hello", contentType: "application/pdf") }
     }
 
