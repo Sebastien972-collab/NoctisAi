@@ -21,6 +21,7 @@ final class ScriptProbe: Sendable {
     struct State {
         var scripts: [[ScriptStep]]
         var histories: [[String]] = []
+        var reasoningEfforts: [ReasoningEffort] = []
         var active = 0
         var maxActive = 0
     }
@@ -78,6 +79,12 @@ final class ScriptSession: StructuredModelSession {
             producer = task
             output.onTermination = { _ in task.cancel() }
         }
+    }
+
+    func streamDetails(messages: [MLXLMCommon.Chat.Message], tools: [ToolSpec], instructions: String,
+                       reasoningEffort: ReasoningEffort) -> AsyncThrowingStream<Generation, Error> {
+        probe.state.withLock { $0.reasoningEfforts.append(reasoningEffort) }
+        return streamDetails(messages: messages, tools: tools, instructions: instructions)
     }
 }
 private struct OfflineTraceSearch: WebSearchService {

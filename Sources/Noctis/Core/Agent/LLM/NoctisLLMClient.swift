@@ -85,8 +85,9 @@ public final class NoctisLLMClient: ToolCallSurfacingClient, ContentOnlyTerminat
             acquired = true
             trace?.record(.generationStarted)
             try Task.checkCancellation()
+            let effort = (requestContext?.reasoningEffort ?? .fast).resolved(for: Self.lastUserPrompt(messages))
             let state = try await generateWithContextRecovery(messages: messages, tools: tools,
-                                                              output: output, trace: trace)
+                                                              output: output, trace: trace, reasoningEffort: effort)
             try Task.checkCancellation()
             guard state.hasContent || state.nextCallIndex > 0 else { throw MLXModelServiceError.emptyResponse }
             trace?.record(.generationCompleted)
@@ -105,7 +106,8 @@ public final class NoctisLLMClient: ToolCallSurfacingClient, ContentOnlyTerminat
 
     private func generateWithContextRecovery(
         messages: [ChatMessage], tools: [ToolDefinition],
-        output: AsyncThrowingStream<StreamDelta, Error>.Continuation, trace: AgentTraceScope?
+        output: AsyncThrowingStream<StreamDelta, Error>.Continuation, trace: AgentTraceScope?,
+        reasoningEffort: ReasoningEffort
     ) async throws -> GenerationState {
         let identifiers = Set(messages.flatMap { message -> [String] in
             if case .assistant(let assistant) = message { return assistant.toolCalls.map(\.id) }
@@ -122,7 +124,8 @@ public final class NoctisLLMClient: ToolCallSurfacingClient, ContentOnlyTerminat
             var receivedEvent = false
             do {
                 let upstream = worker.streamDetails(messages: try Self.messages(candidate),
-                                                    tools: tools.map(Self.tool), instructions: prompt)
+                                                    tools: tools.map(Self.tool), instructions: prompt,
+                                                    reasoningEffort: reasoningEffort)
                 for try await event in upstream {
                     receivedEvent = true
                     try Task.checkCancellation()
@@ -187,6 +190,21 @@ public final class NoctisLLMClient: ToolCallSurfacingClient, ContentOnlyTerminat
 }
 
 extension NoctisLLMClient {
+    static func lastUserPrompt(_ messages: [ChatMessage]) -> String {
+        for message in messages.reversed() {
+            switch message {
+            case .user(let text): return text
+            case .userMultimodal(let parts):
+                return parts.compactMap { part -> String? in
+                    if case .text(let text) = part { return text }
+                    return nil
+                }.joined(separator: "\n")
+            default: continue
+            }
+        }
+        return ""
+    }
+
     static func makeCallID() -> String {
         String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(9))
     }

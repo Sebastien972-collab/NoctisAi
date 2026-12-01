@@ -23,14 +23,14 @@ struct NoctisCLITests {
     @Test func directCommandsRouteToTheCorrectScope() throws {
         #expect(try NoctisCLI.command(arguments: ["tools", "doctor"]) == .toolsDoctor)
         let search = try NoctisCLI.command(arguments: ["search", "iPhone Duo"])
-        if case .task(let prompt, let workspace) = search {
+        if case .task(let prompt, let workspace, _) = search {
             #expect(prompt.contains("web_search"))
             #expect(workspace == nil)
         } else {
             Issue.record("search must be a one-shot Web command")
         }
         let review = try NoctisCLI.command(arguments: ["review"])
-        if case .task(_, let workspace) = review {
+        if case .task(_, let workspace, _) = review {
             #expect(workspace == FileManager.default.currentDirectoryPath)
         } else {
             Issue.record("review must explicitly authorize the current directory")
@@ -46,7 +46,7 @@ struct NoctisCLITests {
         let search = try NoctisCLI.command(arguments: ["search", "Iphone", "Duo"])
         let quoted = try NoctisCLI.command(arguments: ["search", "Iphone Duo"])
         #expect(search == quoted)
-        if case .task(let prompt, let workspace) = search {
+        if case .task(let prompt, let workspace, _) = search {
             #expect(prompt.contains("Iphone Duo"))
             #expect(workspace == nil)
         } else {

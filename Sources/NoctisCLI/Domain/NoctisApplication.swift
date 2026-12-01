@@ -20,11 +20,14 @@ final class NoctisApplication {
     private var loaded = false
     private var agentHistory: [ChatMessage] = []
     private var cliAgent: NoctisCLIAgent?
+    private var reasoningEffort: ReasoningEffort
 
     init(modelService: any AIModelService, workspace: AuthorizedWorkspace? = nil,
+         reasoningEffort: ReasoningEffort = .automatic,
          progressFactory: @escaping @Sendable () -> CLIResponseProgress = { CLIResponseProgress() }) {
         self.modelService = modelService
         self.workspace = workspace
+        self.reasoningEffort = reasoningEffort
         self.progressFactory = progressFactory
     }
 
@@ -56,6 +59,8 @@ final class NoctisApplication {
     @discardableResult
     private func respond(to prompt: String, interrupts: ConsoleInterrupts) async -> Bool {
         defer { interrupts.install(nil) }
+        let effort = reasoningEffort.resolved(for: prompt)
+        CLIReasoningOptions.display(CLIReasoningOptions.status(selected: reasoningEffort, resolved: effort))
         let progress = progressFactory()
         do {
             let history = try await progress.track {
@@ -67,9 +72,9 @@ final class NoctisApplication {
                 let generation = Task {
                     if let agent = currentAgent {
                         return try await Self.renderAgent(agent, prompt: prompt, history: currentHistory,
-                                                          console: console, progress: progress)
+                                                          reasoningEffort: effort, console: console, progress: progress)
                     }
-                    try await Self.renderPlainResponse(model: model, prompt: prompt,
+                    try await Self.renderPlainResponse(model: model, prompt: prompt, reasoningEffort: effort,
                                                        console: console, progress: progress)
                     return nil
                 }
@@ -119,6 +124,7 @@ final class NoctisApplication {
         _ agent: NoctisCLIAgent,
         prompt: String,
         history: [ChatMessage],
+        reasoningEffort: ReasoningEffort = .automatic,
         console: ConsoleInterface,
         progress: CLIResponseProgress
     ) async throws -> [ChatMessage]? {
@@ -129,7 +135,7 @@ final class NoctisApplication {
         var nextHistory: [ChatMessage]?
         var streamedText = ""
         do {
-            for try await event in agent.stream(prompt: prompt, history: history) {
+            for try await event in agent.stream(prompt: prompt, history: history, reasoningEffort: reasoningEffort) {
                 try Task.checkCancellation()
                 let updates = activity.updates(for: event.kind)
                 if !updates.isEmpty {
@@ -232,7 +238,23 @@ final class NoctisApplication {
                                              defaultValue: "Une nouvelle conversation commence.", bundle: .module))
             } catch { console.displayError(error) }
         default:
+            if handleReasoningCommand(prompt) { return true }
             return await handleWorkspaceCommand(prompt)
+        }
+        return true
+    }
+
+    private func handleReasoningCommand(_ prompt: String) -> Bool {
+        let arguments = prompt.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard arguments.first == "/reasoning" else { return false }
+        if arguments.count == 1 {
+            CLIReasoningOptions.display(CLIReasoningOptions.status(selected: reasoningEffort))
+        } else if arguments.count == 2, let selected = CLIReasoningOptions.parse(arguments[1]) {
+            reasoningEffort = selected
+            CLIReasoningOptions.display(CLIReasoningOptions.status(selected: selected))
+        } else {
+            CLIReasoningOptions.display(String(localized: "console.reasoning.invalid", defaultValue:
+                "Mode invalide. Utilise /reasoning auto|fast|balanced|deep.", bundle: .module))
         }
         return true
     }
@@ -285,15 +307,16 @@ private extension NoctisApplication {
         if !hasPending { progress.update(.waiting) }
     }
 
-    static func renderPlainResponse(model: any AIModelService, prompt: String, console: ConsoleInterface,
-                                    progress: CLIResponseProgress) async throws {
+    static func renderPlainResponse(model: any AIModelService, prompt: String, reasoningEffort: ReasoningEffort,
+                                    console: ConsoleInterface, progress: CLIResponseProgress) async throws {
         console.beginResponse()
         progress.update(.waiting)
-        try await model.withResponse(prompt: prompt) { stream in
+        try await model.withResponseEvents(prompt: prompt, reasoningEffort: reasoningEffort) { stream in
             var renderer = TerminalMarkdown(styled: console.usesColor)
             do {
-                for try await chunk in stream {
+                for try await event in stream {
                     try Task.checkCancellation()
+                    guard case .textDelta(let chunk) = event else { continue }
                     let rendered = renderer.append(chunk)
                     if !rendered.isEmpty { progress.pause(); console.displayResponse(rendered) }
                 }

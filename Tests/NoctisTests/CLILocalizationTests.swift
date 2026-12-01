@@ -19,7 +19,10 @@ struct CLILocalizationTests {
                     "console.permissions.summary", "console.workspace.confirm",
                     "console.workspace.explicit_flag", "console.history.cleared", "console.status.cancelled",
                     "console.cli.tool_help", "console.tool.search.query", "console.tool.search.results",
-                    "console.tool.page.received", "console.tool.page.failed", "console.tool.truncated"] {
+                    "console.tool.page.received", "console.tool.page.failed", "console.tool.truncated",
+                    "console.reasoning.automatic", "console.reasoning.fast", "console.reasoning.balanced",
+                    "console.reasoning.deep", "console.reasoning.selected", "console.reasoning.resolved",
+                    "console.reasoning.invalid"] {
             #expect(bundle.localizedString(forKey: key, value: "__missing__", table: "Localizable") != "__missing__")
         }
     }

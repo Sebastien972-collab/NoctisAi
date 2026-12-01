@@ -213,7 +213,14 @@ extension IOSModelService {
     public func withResponseEvents(
         prompt: String, consume: @Sendable (AsyncThrowingStream<AIResponseEvent, Error>) async throws -> Void
     ) async throws {
-        let response = try await startGeneration(prompt: prompt)
+        try await withResponseEvents(prompt: prompt, reasoningEffort: .fast, consume: consume)
+    }
+
+    public func withResponseEvents(
+        prompt: String, reasoningEffort: ReasoningEffort,
+        consume: @Sendable (AsyncThrowingStream<AIResponseEvent, Error>) async throws -> Void
+    ) async throws {
+        let response = try await startGeneration(prompt: prompt, reasoningEffort: reasoningEffort.resolved(for: prompt))
         do {
             try await consume(response.stream)
             try Task.checkCancellation()
@@ -228,7 +235,7 @@ extension IOSModelService {
         await response.generation.task.value
     }
 
-    private func startGeneration(prompt: String) async throws -> (
+    private func startGeneration(prompt: String, reasoningEffort: ReasoningEffort = .fast) async throws -> (
         stream: AsyncThrowingStream<AIResponseEvent, Error>, generation: ActiveGeneration
     ) {
         try ensureReady()
@@ -246,7 +253,8 @@ extension IOSModelService {
         let history = conversationHistory
         let (stream, output) = AsyncThrowingStream<AIResponseEvent, Error>.makeStream()
         let task = Task {
-            await produce(prompt: prompt, history: history, agent: agent, id: id, output: output)
+            await produce(prompt: prompt, history: history, agent: agent, id: id,
+                          output: output, reasoningEffort: reasoningEffort)
         }
         let active = ActiveGeneration(id: id, agent: agent, task: task)
         generation = active
@@ -261,10 +269,14 @@ extension IOSModelService {
 
     private func produce(
         prompt: String, history: [ChatMessage], agent: NoctisCLIAgent, id: UUID,
-        output: AsyncThrowingStream<AIResponseEvent, Error>.Continuation
+        output: AsyncThrowingStream<AIResponseEvent, Error>.Continuation,
+        reasoningEffort: ReasoningEffort
     ) async {
         // The reader drains committed events after cancellation, preserving completed tool results.
-        let reader = Task { await Self.readEvents(prompt: prompt, history: history, agent: agent, output: output) }
+        let reader = Task {
+            await Self.readEvents(prompt: prompt, history: history, agent: agent,
+                                  output: output, reasoningEffort: reasoningEffort)
+        }
         let (transcript, failure) = await withTaskCancellationHandler {
             await reader.value
         } onCancel: { agent.endSession() }
@@ -280,13 +292,14 @@ extension IOSModelService {
 
     private static func readEvents(
         prompt: String, history: [ChatMessage], agent: NoctisCLIAgent,
-        output: AsyncThrowingStream<AIResponseEvent, Error>.Continuation
+        output: AsyncThrowingStream<AIResponseEvent, Error>.Continuation,
+        reasoningEffort: ReasoningEffort
     ) async -> (IOSConversationTranscript, (any Error)?) {
         var transcript = IOSConversationTranscript(history: history, prompt: prompt)
         var presentation = AIResponseEventMapper()
         var terminalError: (any Error)? = IOSModelServiceError.incompleteResponse
         do {
-            for try await event in agent.stream(prompt: prompt, history: history) {
+            for try await event in agent.stream(prompt: prompt, history: history, reasoningEffort: reasoningEffort) {
                 transcript.observe(event)
                 for value in presentation.events(for: event) { output.yield(value) }
                 if case .finished(_, _, let reason, _) = event.kind { terminalError = completionError(reason) }

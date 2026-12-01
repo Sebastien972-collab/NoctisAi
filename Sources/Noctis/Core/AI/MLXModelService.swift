@@ -73,10 +73,10 @@ public actor MLXModelService: AIModelService, WorkspaceAuthorizing {
             let configuration = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
             let text = configuration["text_config"] as? [String: Any] ?? configuration
             let window = text["max_position_embeddings"] as? Int ?? 8_192
-            guard window > profile.maximumOutputTokens else { throw MLXModelServiceError.contextLimit }
+            guard window > profile.maximumReservedOutputTokens else { throw MLXModelServiceError.contextLimit }
             await model.update { context in
                 context.processor = BoundedModelProcessor(
-                    base: context.processor, maximumInputTokens: window - profile.maximumOutputTokens
+                    base: context.processor, maximumInputTokens: window - profile.maximumReservedOutputTokens
                 )
             }
             await reference.set(model)
@@ -203,7 +203,15 @@ public actor MLXModelService: AIModelService, WorkspaceAuthorizing {
         prompt: String,
         consume: @Sendable (AsyncThrowingStream<AIResponseEvent, Error>) async throws -> Void
     ) async throws {
-        let response = try startGeneration(prompt: prompt)
+        try await withResponseEvents(prompt: prompt, reasoningEffort: .fast, consume: consume)
+    }
+
+    public func withResponseEvents(
+        prompt: String,
+        reasoningEffort: ReasoningEffort,
+        consume: @Sendable (AsyncThrowingStream<AIResponseEvent, Error>) async throws -> Void
+    ) async throws {
+        let response = try startGeneration(prompt: prompt, reasoningEffort: reasoningEffort.resolved(for: prompt))
         do {
             try await consume(response.stream)
             try Task.checkCancellation()
@@ -216,7 +224,7 @@ public actor MLXModelService: AIModelService, WorkspaceAuthorizing {
         await response.task.value
     }
 
-    private func startGeneration(prompt: String) throws -> (
+    private func startGeneration(prompt: String, reasoningEffort: ReasoningEffort = .fast) throws -> (
         stream: AsyncThrowingStream<AIResponseEvent, Error>,
         cancellation: GenerationCancellation,
         task: Task<Void, Never>
@@ -238,7 +246,7 @@ public actor MLXModelService: AIModelService, WorkspaceAuthorizing {
             var failure: (any Error)?
             do {
                 try await worker.generate(
-                    prompt: prompt, output: output, cancellation: cancellation
+                    prompt: prompt, output: output, cancellation: cancellation, reasoningEffort: reasoningEffort
                 )
             } catch {
                 failure = error

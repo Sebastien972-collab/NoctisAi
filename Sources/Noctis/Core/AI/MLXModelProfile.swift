@@ -24,6 +24,19 @@ enum MLXModelProfile: Equatable, Sendable {
 
     var maximumOutputTokens: Int { self == .gptOSS ? 4_096 : 2_048 }
 
+    /// Reserve enough of the model window for the largest selectable output.
+    var maximumReservedOutputTokens: Int { maximumOutputTokens(for: .deep) }
+
+    func maximumOutputTokens(for effort: ReasoningEffort) -> Int {
+        switch (self, effort) {
+        case (.gptOSS, .balanced): 6_144
+        case (.gptOSS, .deep): 8_192
+        case (.bonsai, .balanced): 8_192
+        case (.bonsai, .deep): 12_288
+        default: maximumOutputTokens
+        }
+    }
+
     var generationParameters: GenerateParameters {
         switch self {
         case .bonsai:
@@ -48,6 +61,39 @@ enum MLXModelProfile: Equatable, Sendable {
         case .bonsai: BonsaiModelConfiguration.additionalContext
         case .gptOSS: ["reasoning_effort": "low"]
         case .standard: nil
+        }
+    }
+
+    func generationParameters(for effort: ReasoningEffort) -> GenerateParameters {
+        var parameters = generationParameters
+        parameters.maxTokens = maximumOutputTokens(for: effort)
+        if self == .gptOSS, effort == .deep {
+            // Keep the entire bounded input and deep output in full-attention layers.
+            parameters.maxKVSize = 16_384
+        }
+        if self == .bonsai, effort == .balanced || effort == .deep {
+            // Prism's thinking sampler differs from its non-thinking preset.
+            parameters.temperature = 1
+            parameters.topP = 0.95
+            parameters.presencePenalty = 1
+            parameters.maxKVSize = 20_480
+        }
+        return parameters
+    }
+
+    func additionalContext(for effort: ReasoningEffort) -> [String: any Sendable]? {
+        switch self {
+        case .gptOSS:
+            let level = switch effort {
+            case .deep: "high"
+            case .balanced: "medium"
+            case .automatic, .fast: "low"
+            }
+            return ["reasoning_effort": level]
+        case .bonsai:
+            return ["enable_thinking": effort == .balanced || effort == .deep]
+        case .standard:
+            return additionalContext
         }
     }
 }

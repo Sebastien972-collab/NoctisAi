@@ -44,6 +44,25 @@ struct GPTOSSHistoryTests {
         #expect(tracker.begin(messages: final, tools: tools, instructions: instructions)?.canReuseSession == true)
     }
 
+    @Test(arguments: [ReasoningEffort.balanced, .deep])
+    func reasoningChangeInvalidatesThePrivateContinuation(_ effort: ReasoningEffort) async throws {
+        let tracker = GPTOSSToolContinuation()
+        let first = try #require(tracker.begin(messages: prompt, tools: tools,
+                                               instructions: instructions, reasoningEffort: .fast))
+        try await finish(tracker, request: first.request)
+        #expect(tracker.begin(messages: resumed, tools: tools, instructions: instructions,
+                              reasoningEffort: effort)?.canReuseSession == false)
+    }
+
+    @Test func unchangedDeepReasoningKeepsTheToolContinuation() async throws {
+        let tracker = GPTOSSToolContinuation()
+        let first = try #require(tracker.begin(messages: prompt, tools: tools,
+                                               instructions: instructions, reasoningEffort: .deep))
+        try await finish(tracker, request: first.request)
+        #expect(tracker.begin(messages: resumed, tools: tools, instructions: instructions,
+                              reasoningEffort: .deep)?.canReuseSession == true)
+    }
+
     @Test(arguments: ["history", "content", "arguments", "call_id", "result_id", "result_name",
                       "tools", "instructions"])
     func changedTranscriptOrRequestCannotReusePrivateState(_ change: String) async throws {

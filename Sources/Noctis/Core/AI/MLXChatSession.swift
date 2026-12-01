@@ -32,7 +32,13 @@ final class MLXChatSession: StructuredModelSession {
     }
 
     func streamResponseEvents(to prompt: String) -> AsyncThrowingStream<AIResponseEvent, Error> {
+        streamResponseEvents(to: prompt, reasoningEffort: .fast)
+    }
+
+    func streamResponseEvents(to prompt: String, reasoningEffort: ReasoningEffort)
+    -> AsyncThrowingStream<AIResponseEvent, Error> {
         toolContinuation.invalidate()
+        configure(reasoningEffort: reasoningEffort)
         let (stream, output) = AsyncThrowingStream<AIResponseEvent, Error>.makeStream()
         let registry = NoctisToolRegistry(workspace: workspaceAccess.registry)
         session.instructions = ([NoctisSystemPromptBuilder.build(registry: registry, presentation: presentation)]
@@ -42,7 +48,6 @@ final class MLXChatSession: StructuredModelSession {
         session.toolDispatch = { call in
             try await Self.dispatch(call, using: dispatcher, output: output)
         }
-        session.generateParameters.maxTokens = profile.maximumOutputTokens
         session.generateParameters.toolCallPolicy = .init(recovery: .disabled, validation: .strict)
         let upstream = session.streamDetails(to: prompt)
         let task = Task { [profile] in
@@ -98,12 +103,21 @@ final class MLXChatSession: StructuredModelSession {
         tools: [ToolSpec],
         instructions: String
     ) -> AsyncThrowingStream<Generation, Error> {
+        streamDetails(messages: messages, tools: tools, instructions: instructions, reasoningEffort: .fast)
+    }
+
+    func streamDetails(
+        messages: [MLXLMCommon.Chat.Message], tools: [ToolSpec], instructions: String,
+        reasoningEffort: ReasoningEffort
+    ) -> AsyncThrowingStream<Generation, Error> {
+        configure(reasoningEffort: reasoningEffort)
         guard let pending = messages.last else {
             toolContinuation.invalidate()
             return session.streamDetails(to: [])
         }
         let continuation = profile == .gptOSS
-            ? toolContinuation.begin(messages: messages, tools: tools, instructions: instructions) : nil
+            ? toolContinuation.begin(messages: messages, tools: tools, instructions: instructions,
+                                     reasoningEffort: reasoningEffort) : nil
         if continuation?.canReuseSession != true {
             // A new or changed transcript must prefill once. A matching Harmony tool
             // result keeps the live cache, including analysis absent from public history.
@@ -121,11 +135,17 @@ final class MLXChatSession: StructuredModelSession {
             )
         }
         // AgentLoop owns every tool execution. MLX must only surface calls.
-        session.generateParameters.maxTokens = profile.maximumOutputTokens
         session.generateParameters.toolCallPolicy = .init(recovery: .disabled, validation: .strict)
         let upstream = session.streamDetails(to: [pending])
         guard let continuation else { return upstream }
         return toolContinuation.observe(upstream, request: continuation.request)
+    }
+
+    private func configure(reasoningEffort: ReasoningEffort) {
+        session.generateParameters = profile.generationParameters(for: reasoningEffort)
+        // MLX 3.33 reconciles the complete rendered token prefix when template context changes,
+        // retaining the transcript and rebuilding the cache only where it no longer matches.
+        session.additionalContext = profile.additionalContext(for: reasoningEffort)
     }
 
     func reset(history: [AIChatMessage]) async throws {

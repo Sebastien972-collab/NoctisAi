@@ -105,9 +105,11 @@ public final class NoctisCLIAgent: Sendable {
 
     public func stream(
         prompt: String,
-        history: [ChatMessage] = []
+        history: [ChatMessage] = [],
+        reasoningEffort: ReasoningEffort = .automatic
     ) -> AsyncThrowingStream<StreamEvent, Error> {
-        AsyncThrowingStream { output in
+        let effort = reasoningEffort.resolved(for: prompt)
+        return AsyncThrowingStream { output in
             state.withLock { state in
                 guard !state.ended else {
                     output.finish(throwing: MLXModelServiceError.sessionInvalidated)
@@ -126,7 +128,8 @@ public final class NoctisCLIAgent: Sendable {
                 state.lastRunID = runID
                 state.recoveryHistory = nil
                 let task = Task {
-                    await run(prompt: prompt, history: history, runID: runID, lease: lease, output: output)
+                    await run(prompt: prompt, history: history, runID: runID, lease: lease,
+                              output: output, reasoningEffort: effort)
                 }
                 state.task = task
                 output.onTermination = { _ in task.cancel() }
@@ -136,9 +139,10 @@ public final class NoctisCLIAgent: Sendable {
 
     private typealias Output = AsyncThrowingStream<StreamEvent, Error>.Continuation
 
-    private func run(prompt: String, history: [ChatMessage], runID: RunID, lease: UUID, output: Output) async {
+    private func run(prompt: String, history: [ChatMessage], runID: RunID, lease: UUID, output: Output,
+                     reasoningEffort: ReasoningEffort) async {
         let trace = AgentTraceScope(recorder: traceRecorder, runID: runID)
-        let options = invocation(trace: trace, runID: runID, lease: lease)
+        let options = invocation(trace: trace, runID: runID, lease: lease, reasoningEffort: reasoningEffort)
         let context = NoctisToolContext(dispatcher: NoctisToolDispatcher(registry: registry, web: web,
                                                                       userPrompt: prompt), trace: trace)
         let (events, continuation) = AsyncThrowingStream<StreamEvent, Error>.makeStream()
@@ -182,7 +186,8 @@ public final class NoctisCLIAgent: Sendable {
         output.finish(throwing: error)
     }
 
-    private func invocation(trace: AgentTraceScope, runID: RunID, lease: UUID) -> InvocationOptions {
+    private func invocation(trace: AgentTraceScope, runID: RunID, lease: UUID,
+                            reasoningEffort: ReasoningEffort) -> InvocationOptions {
         var context = RequestContext(onStreamEvent: { event in
             if case let .toolCallStarted(name, id) = event.kind,
                self.registry.permits(name), NoctisLLMClient.isValidCallID(id) {
@@ -191,6 +196,7 @@ public final class NoctisCLIAgent: Sendable {
         })
         context.modelLease = lease
         context.agentTrace = trace
+        context.reasoningEffort = reasoningEffort
         return InvocationOptions(tokenBudget: nil, requestContext: context,
                                  systemPromptOverride: nil, approvalHandler: nil, sessionID: SessionID(), runID: runID)
     }
