@@ -62,4 +62,37 @@ struct WebResearchRecoveryTests {
         #expect(history.last == .assistant(AssistantMessage(content: answer)))
         #expect(!String(describing: history).contains("NOUVELLE_INVENTÉE"))
     }
+
+    @Test func aRejectedProposalAfterAFailedLookupCannotAbortTheStream() async throws {
+        let fixture = try await ReliabilityFixture([
+            [.call("web_search", "find00001", ["query": .string("Swift")])],
+            [.rejected]
+        ], workspaceEnabled: false)
+        defer { fixture.cleanup() }
+        let events = try await fixture.run("Recherche Swift")
+        #expect(events.filter { if case .toolCallCompleted = $0.kind { true } else { false } }.count == 1)
+        #expect(FoundationModelsWebFixture.text(in: events) == WebResearchProgress().answer(""))
+        #expect(fixture.agent.traceRecorder.events().last?.kind == .runCompleted)
+    }
+
+    private struct UnavailablePage: WebPageService {
+        func open(url: URL) async throws -> WebPage { throw WebPageError.timedOut }
+    }
+
+    @Test func aPageTimeoutPreservesSearchEvidenceForSynthesis() async throws {
+        let search = RecentSearch()
+        let fixture = try await ReliabilityFixture([
+            [.call("web_open", "page00001", ["url": .string("https://www.swift.org/news")])],
+            [.text("D’après l’extrait, Swift a publié une annonce. La page n’a pas pu être ouverte.")]
+        ], workspaceEnabled: false, searchService: search, pageService: UnavailablePage())
+        defer { fixture.cleanup() }
+        let events = try await fixture.run("Fais-moi une review de news")
+        #expect(events.contains { event in
+            guard case let .toolCallCompleted(_, name, result) = event.kind else { return false }
+            return name == "web_open" && result.isError && WebToolOutcome.code(in: result.content) == .timeout
+        })
+        #expect(FoundationModelsWebFixture.text(in: events).contains("La page n’a pas pu être ouverte."))
+        let history = try #require(fixture.agent.recoveryHistory)
+        try history.validateForAgentHistory()
+    }
 }

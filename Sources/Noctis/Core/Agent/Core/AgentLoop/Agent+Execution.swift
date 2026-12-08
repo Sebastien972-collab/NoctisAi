@@ -246,7 +246,7 @@ extension Agent {
                     continuation: continuation, options: iterationContext.options
                 )
             }
-        } catch where state.webResearch?.attempted == true && WebResearchProgress.isExhaustion(error) {
+        } catch where state.webResearch?.attempted == true && WebResearchProgress.canFinishAfter(error) {
             try await finishWebResearch(state: &state, usage: &totalUsage, context: iterationContext)
             return true
         }

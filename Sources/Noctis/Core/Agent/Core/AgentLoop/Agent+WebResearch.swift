@@ -34,9 +34,10 @@ struct WebResearchProgress {
         attempted && (iteration >= limit || consecutiveFailures >= 2 || limitReached)
     }
 
-    static func isExhaustion(_ error: any Error) -> Bool {
+    // Only after at least one hosted Web result. An invalid provider proposal is never executed.
+    static func canFinishAfter(_ error: any Error) -> Bool {
         error as? MLXModelServiceError == .responseLimit || error as? MLXModelServiceError == .emptyResponse
-            || error as? AgentError == .responseLimit
+            || error as? AgentError == .responseLimit || error as? AgentError == .invalidToolCall
     }
 
     func answer(_ candidate: String) -> String {
@@ -90,7 +91,7 @@ extension Agent {
                     continuation: context.continuation, requestContext: request, requestMode: .forceFullRequest
                 )
                 if iteration.toolCalls.isEmpty { candidate = iteration.effectiveContent }
-            } catch where WebResearchProgress.isExhaustion(error) || error as? AgentError == .invalidToolCall {
+            } catch where WebResearchProgress.canFinishAfter(error) {
                 // A failed final proposal cannot execute, and unpublished partial prose is not evidence.
             }
         }
