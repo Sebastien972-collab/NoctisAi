@@ -132,6 +132,7 @@ extension Agent {
             history: history, userMessage: userMessage
         ))
         try state.messages.validateForAgentHistory()
+        if options.requestContext?.allowsWebResearchRecovery == true { state.webResearch = WebResearchProgress() }
         state.budgetPhase = try makeBudgetPhase()
         try await performStreamLoop(
             state: &state, startIteration: 1,
@@ -176,6 +177,10 @@ extension Agent {
         }
         for iterationNumber in startIteration ... configuration.maxIterations {
             try Task.checkCancellation()
+            if state.webResearch?.needsSynthesis(at: iterationNumber, limit: configuration.maxIterations) == true {
+                try await finishWebResearch(state: &state, usage: &totalUsage, context: iterationContext)
+                return
+            }
             let isFinished = try await runStreamIteration(
                 iterationNumber: iterationNumber,
                 state: &state, totalUsage: &totalUsage,
@@ -186,6 +191,10 @@ extension Agent {
             if isFinished { return }
         }
 
+        if state.webResearch?.attempted == true {
+            try await finishWebResearch(state: &state, usage: &totalUsage, context: iterationContext)
+            return
+        }
         finishStreaming(
             continuation: continuation,
             event: makeFinishedEvent(
@@ -224,15 +233,27 @@ extension Agent {
             eventFactory: factory,
             continuation: continuation
         )
-        let iteration = try await generateStreamingResponse(
-            processor: iterationContext.processor,
-            messages: &state.messages,
-            totalUsage: &totalUsage,
-            compactor: &compactor,
-            historyWasRewrittenLocally: &state.historyWasRewrittenLocally,
-            continuation: continuation,
-            options: iterationContext.options
-        )
+        var processor = iterationContext.processor
+        processor.policy.buffersContent = state.webResearch?.attempted == true
+        let iteration: StreamIteration
+        do {
+            if let proposal = try initialNewsSearch(state: state, context: iterationContext) {
+                iteration = proposal
+            } else {
+                iteration = try await generateStreamingResponse(
+                    processor: processor, messages: &state.messages, totalUsage: &totalUsage, compactor: &compactor,
+                    historyWasRewrittenLocally: &state.historyWasRewrittenLocally,
+                    continuation: continuation, options: iterationContext.options
+                )
+            }
+        } catch where state.webResearch?.attempted == true && WebResearchProgress.isExhaustion(error) {
+            try await finishWebResearch(state: &state, usage: &totalUsage, context: iterationContext)
+            return true
+        }
+        if processor.policy.buffersContent && iteration.toolCalls.isEmpty {
+            try finishWebAnswer(iteration.effectiveContent, state: &state, usage: totalUsage, context: iterationContext)
+            return true
+        }
         state.messages.append(.assistant(iteration.toAssistantMessage()))
         yieldIterationCompleted(
             iteration: iteration, iterationNumber: iterationNumber,

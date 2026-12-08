@@ -8,7 +8,7 @@ private struct NoctisToolContext: ToolContext {
     let trace: AgentTraceScope
 }
 
-private struct NoctisDynamicTool: AnyTool {
+private struct NoctisDynamicTool: AnyTool, HostedWebTool {
     typealias Context = NoctisToolContext
 
     let entry: NoctisToolRegistry.Entry
@@ -18,6 +18,9 @@ private struct NoctisDynamicTool: AnyTool {
     var description: String { entry.description }
     var isReadOnly: Bool { true }
     var isConcurrencySafe: Bool { false }
+    var isHostedWebTool: Bool { name == WebSearchTool.name || name == WebOpenTool.name }
+    // Web payloads have their own bounded, valid JSON representation.
+    var maxResultCharacters: Int? { isHostedWebTool ? 262_144 : nil }
 
     func execute(arguments: Data, context: NoctisToolContext) async throws -> ToolResult {
         throw AgentError.invalidToolCall
@@ -37,15 +40,19 @@ private struct NoctisDynamicTool: AnyTool {
                 function: .init(name: name, arguments: object.mapValues { .string($0) }), id: call.id
             )
             let content = try await context.dispatcher.execute(mlxCall)
-            context.trace.tool(call, status: .succeeded, duration: ContinuousClock.now - started)
-            return ToolResult(content: content)
+            let failed = isHostedWebTool && WebToolOutcome.isFailure(content)
+            context.trace.tool(call, status: failed ? .failed : .succeeded, duration: ContinuousClock.now - started)
+            return ToolResult(content: content, isError: failed)
         } catch {
             let reason = AgentTraceEvent.Reason.classify(error)
             let status: AgentToolTrace.Status = reason == .cancelled ? .cancelled
                 : (reason == .permissionDenied || reason == .invalidArguments ? .refused : .failed)
             context.trace.tool(call, status: status, duration: ContinuousClock.now - started, reason: reason)
             if error is CancellationError { throw CancellationError() }
-            if error is MLXModelServiceError { throw error }
+            if isHostedWebTool, error as? AgentError == .invalidArguments {
+                return .error(WebToolOutcome.failure(.invalidArguments))
+            }
+            if isHostedWebTool || error is MLXModelServiceError { throw error }
             // The error result goes back to the model, but no raw error is retained in traces.
             return .error(reason == .permissionDenied ? "Action refusée : permission insuffisante" : "Échec de l’outil")
         }
@@ -198,6 +205,7 @@ public final class NoctisCLIAgent: Sendable {
                 trace.tool(ToolCall(id: id, name: name, arguments: ""), status: .requested)
             }
         })
+        context.allowsWebResearchRecovery = registry.permits(WebSearchTool.name)
         context.modelLease = lease
         context.agentTrace = trace
         context.reasoningEffort = reasoningEffort

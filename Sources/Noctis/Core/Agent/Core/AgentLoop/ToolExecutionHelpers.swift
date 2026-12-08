@@ -87,6 +87,11 @@ enum SubAgentDispatch {
     case streaming(SubAgentStreamWiring)
 }
 
+/// Hosted Web tools already classify expected transport, validation and access failures.
+protocol HostedWebTool {
+    var isHostedWebTool: Bool { get }
+}
+
 struct ToolCallRunner<C: ToolContext> {
     let context: C
     let defaultTimeout: Duration
@@ -98,6 +103,16 @@ struct ToolCallRunner<C: ToolContext> {
             return .error(AgentError.toolNotFound(name: call.name).feedbackMessage)
         }
         let timeout = tool.toolTimeout ?? defaultTimeout
+        if (tool as? any HostedWebTool)?.isHostedWebTool == true {
+            do {
+                return try await withToolTimeout(timeout, toolName: call.name) {
+                    try await tool.execute(call: call, context: context)
+                }
+            } catch AgentError.toolTimeout {
+                try Task.checkCancellation()
+                return .error(WebToolOutcome.failure(.timeout))
+            }
+        }
         guard let subAgentTool = tool as? any SubAgentExecutableTool<C> else {
             return try await convertingToolErrors {
                 try await withToolTimeout(timeout, toolName: call.name) {

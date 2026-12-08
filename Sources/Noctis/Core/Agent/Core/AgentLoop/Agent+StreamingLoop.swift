@@ -177,6 +177,7 @@ extension Agent {
         emit: StreamEmitter,
         state: inout AgentLoopState
     ) throws {
+        state.webResearch?.observe(results)
         appendToolResults(results, messages: &state.messages)
         if let budgetUsage {
             applyBudgetPhase(

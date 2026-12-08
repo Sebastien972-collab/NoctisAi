@@ -5,6 +5,7 @@ struct StreamPolicy {
     let terminalToolName: String?
     let terminateWhenNoToolCalls: Bool
     let emitToolStartForTerminalTool: Bool
+    var buffersContent = false
 
     static func agent(_ completion: AgentCompletionPolicy) -> StreamPolicy {
         switch completion {
@@ -129,7 +130,9 @@ private struct StreamAccumulation {
         switch delta {
         case let .content(text):
             content += text
-            yield(.delta(text), continuation: continuation, eventObserver: eventObserver)
+            if !policy.buffersContent {
+                yield(.delta(text), continuation: continuation, eventObserver: eventObserver)
+            }
         case let .reasoning(text):
             reasoning += text
             yield(.reasoningDelta(text), continuation: continuation, eventObserver: eventObserver)
@@ -261,7 +264,7 @@ private struct StreamAccumulation {
 struct StreamProcessor {
     let client: any LLMClient
     let toolDefinitions: [ToolDefinition]
-    let policy: StreamPolicy
+    var policy: StreamPolicy
     let eventFactory: StreamEventFactory
 
     // Keep the ordered prompt or streaming transaction together.

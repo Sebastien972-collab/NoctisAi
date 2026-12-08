@@ -72,6 +72,8 @@ public enum OpenAIChatCustomToolGrammarSyntax: String, Sendable, Equatable, Coda
 public struct RequestContext: Sendable {
     var modelLease: UUID?
     var agentTrace: AgentTraceScope?
+    var allowsWebResearchRecovery = false
+    var isFinalWebSynthesis = false
     /// Local inference preference; ignored by providers without a supported control.
     public var reasoningEffort: ReasoningEffort?
     public let extraFields: [String: JSONValue]
