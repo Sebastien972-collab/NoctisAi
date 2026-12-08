@@ -171,7 +171,7 @@ public actor IOSModelService: AIModelService, WorkspaceAuthorizing {
         let registry = NoctisToolRegistry(workspace: workspaceAccess.registry)
         let presentation = presentation
         let instructions: @Sendable () -> String = {
-            IOSSystemPromptBuilder.build(registry: registry, presentation: presentation)
+            CompactSystemPromptBuilder.build(registry: registry, presentation: presentation, device: .mobile)
         }
         return try dependencies.makeFoundationModelsClient(instructions(), generationAccess, instructions)
     }

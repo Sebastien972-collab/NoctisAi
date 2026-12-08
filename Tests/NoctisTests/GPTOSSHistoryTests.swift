@@ -5,7 +5,7 @@ import Testing
 import MLXLMCommon
 @testable import Noctis
 
-@Suite("GPT-OSS tool continuation without model loading", .timeLimit(.minutes(1)))
+@Suite("GPT-OSS conversation continuation without model loading", .timeLimit(.minutes(1)))
 struct GPTOSSHistoryTests {
     private let call = MLXLMCommon.ToolCall(
         function: .init(name: "web_search", arguments: ["query": MLXLMCommon.JSONValue.string("Swift")]),
@@ -19,7 +19,7 @@ struct GPTOSSHistoryTests {
     }
 
     @Test func matchingToolResultReusesTheLiveSessionOnce() async throws {
-        let tracker = GPTOSSToolContinuation()
+        let tracker = GPTOSSSessionContinuation()
         let first = try #require(tracker.begin(messages: prompt, tools: tools, instructions: instructions))
         #expect(!first.canReuseSession)
         try await finish(tracker, request: first.request)
@@ -29,8 +29,27 @@ struct GPTOSSHistoryTests {
         #expect(tracker.begin(messages: resumed, tools: tools, instructions: instructions)?.canReuseSession == false)
     }
 
+    @Test(arguments: ["same", "edited", "instructions", "tools", "reasoning", "reset", "cutoff", "wrongRole"])
+    func completedTextOnlyContinuesTheMatchingUserTurn(_ variant: String) async throws {
+        let tracker = GPTOSSSessionContinuation()
+        let prompt: [MLXLMCommon.Chat.Message] = [.user("Réponds juste OK")]
+        let first = try #require(tracker.begin(messages: prompt, tools: tools, instructions: instructions))
+        let stop = completion(variant == "cutoff" ? .length : .stop)
+        let events: [Generation] = [.reasoning("private"), .chunk("OK"), stop]
+        try await drain(tracker.observe(stream(events), request: first.request))
+        if variant == "reset" { tracker.invalidate() }
+        let followup: [MLXLMCommon.Chat.Message] = prompt + [
+            .assistant(variant == "edited" ? "Modifié" : "OK"),
+            variant == "wrongRole" ? .tool("résultat", id: call.id, name: "web_search") : .user("Réponds juste OK")
+        ]
+        let next = try #require(tracker.begin(messages: followup, tools: variant == "tools" ? [] : tools,
+                                              instructions: variant == "instructions" ? "Autre profil" : instructions,
+                                              reasoningEffort: variant == "reasoning" ? .deep : .fast))
+        #expect(next.canReuseSession == (variant == "same"))
+    }
+
     @Test func consecutiveToolsKeepTheCompletePublicTranscript() async throws {
-        let tracker = GPTOSSToolContinuation()
+        let tracker = GPTOSSSessionContinuation()
         let first = try #require(tracker.begin(messages: prompt, tools: tools, instructions: instructions))
         try await finish(tracker, request: first.request)
         let next = try #require(tracker.begin(messages: resumed, tools: tools, instructions: instructions))
@@ -46,7 +65,7 @@ struct GPTOSSHistoryTests {
 
     @Test(arguments: [ReasoningEffort.balanced, .deep])
     func reasoningChangeInvalidatesThePrivateContinuation(_ effort: ReasoningEffort) async throws {
-        let tracker = GPTOSSToolContinuation()
+        let tracker = GPTOSSSessionContinuation()
         let first = try #require(tracker.begin(messages: prompt, tools: tools,
                                                instructions: instructions, reasoningEffort: .fast))
         try await finish(tracker, request: first.request)
@@ -55,7 +74,7 @@ struct GPTOSSHistoryTests {
     }
 
     @Test func unchangedDeepReasoningKeepsTheToolContinuation() async throws {
-        let tracker = GPTOSSToolContinuation()
+        let tracker = GPTOSSSessionContinuation()
         let first = try #require(tracker.begin(messages: prompt, tools: tools,
                                                instructions: instructions, reasoningEffort: .deep))
         try await finish(tracker, request: first.request)
@@ -66,7 +85,7 @@ struct GPTOSSHistoryTests {
     @Test(arguments: ["history", "content", "arguments", "call_id", "result_id", "result_name",
                       "tools", "instructions"])
     func changedTranscriptOrRequestCannotReusePrivateState(_ change: String) async throws {
-        let tracker = GPTOSSToolContinuation()
+        let tracker = GPTOSSSessionContinuation()
         let first = try #require(tracker.begin(messages: prompt, tools: tools, instructions: instructions))
         try await finish(tracker, request: first.request)
         var messages = resumed
@@ -95,14 +114,14 @@ struct GPTOSSHistoryTests {
 
     @Test(arguments: [GenerateStopReason.length, .cancelled, .interrupted, .steered])
     func incompleteGenerationCannotArmAContinuation(_ reason: GenerateStopReason) async throws {
-        let tracker = GPTOSSToolContinuation()
+        let tracker = GPTOSSSessionContinuation()
         let first = try #require(tracker.begin(messages: prompt, tools: tools, instructions: instructions))
         try await finish(tracker, request: first.request, reason: reason)
         #expect(tracker.begin(messages: resumed, tools: tools, instructions: instructions)?.canReuseSession == false)
     }
 
     @Test func rejectedCallCannotArmAContinuation() async throws {
-        let tracker = GPTOSSToolContinuation()
+        let tracker = GPTOSSSessionContinuation()
         let first = try #require(tracker.begin(messages: prompt, tools: tools, instructions: instructions))
         let events: [Generation] = [
             .chunk("Je vérifie."), .toolCall(call),
@@ -114,7 +133,7 @@ struct GPTOSSHistoryTests {
     }
 
     @Test func failedGenerationCannotArmAContinuation() async throws {
-        let tracker = GPTOSSToolContinuation()
+        let tracker = GPTOSSSessionContinuation()
         let first = try #require(tracker.begin(messages: prompt, tools: tools, instructions: instructions))
         let upstream = AsyncThrowingStream<Generation, Error> { output in
             output.yield(.chunk("Je vérifie."))
@@ -129,7 +148,7 @@ struct GPTOSSHistoryTests {
     }
 
     @Test func consumerCancellationCannotArmAContinuation() async throws {
-        let tracker = GPTOSSToolContinuation()
+        let tracker = GPTOSSSessionContinuation()
         let first = try #require(tracker.begin(messages: prompt, tools: tools, instructions: instructions))
         let (upstream, input) = AsyncThrowingStream<Generation, Error>.makeStream()
         let (received, signal) = AsyncStream<Void>.makeStream()
@@ -149,7 +168,7 @@ struct GPTOSSHistoryTests {
 
     @Test(arguments: [true, false])
     func resetOrNewRequestPreventsLateCompletionFromRearming(_ reset: Bool) async throws {
-        let tracker = GPTOSSToolContinuation()
+        let tracker = GPTOSSSessionContinuation()
         let first = try #require(tracker.begin(messages: prompt, tools: tools, instructions: instructions))
         if reset {
             tracker.invalidate()
@@ -160,7 +179,7 @@ struct GPTOSSHistoryTests {
         #expect(tracker.begin(messages: resumed, tools: tools, instructions: instructions)?.canReuseSession == false)
     }
 
-    private func finish(_ tracker: GPTOSSToolContinuation, request: GPTOSSToolContinuation.Request,
+    private func finish(_ tracker: GPTOSSSessionContinuation, request: GPTOSSSessionContinuation.Request,
                         reason: GenerateStopReason = .stop) async throws {
         let events: [Generation] = [
             .reasoning("PRIVATE_REASONING"), .chunk("Je vérifie."), .toolCall(call), completion(reason)

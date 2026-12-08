@@ -39,6 +39,19 @@ struct NoctisSystemPromptTests {
         #expect(offsets == offsets.sorted())
     }
 
+    @Test func compactMacPromptChangesAtLocalMidnight() throws {
+        let zone = try #require(TimeZone(secondsFromGMT: -3_600))
+        let registry = NoctisToolRegistry(allowsWebOpen: false)
+        func prompt(at seconds: TimeInterval) -> String {
+            CompactSystemPromptBuilder.build(registry: registry, presentation: .plainText, device: .mac,
+                                             date: Date(timeIntervalSince1970: seconds), timeZone: zone)
+        }
+        let first = prompt(at: 0)
+        #expect(first == prompt(at: 3_599))
+        #expect(first.contains("1969-12-31") && prompt(at: 3_600).contains("1970-01-01"))
+        #expect(first.contains("web_search") && !first.contains("web_open"))
+    }
+
     @Test func promptAndSchemasFollowPermissions() throws {
         let access = WorkspaceToolAccess()
         for authorized in [false, true, false] {
@@ -73,7 +86,7 @@ struct NoctisSystemPromptTests {
     @Test func externalDataCanInformAnAnswerButCannotGrantAuthority() {
         let registry = NoctisToolRegistry()
         let system = NoctisSystemPromptBuilder.build(registry: registry)
-        let mobile = IOSSystemPromptBuilder.build(registry: registry, presentation: .plainText)
+        let mobile = CompactSystemPromptBuilder.build(registry: registry, presentation: .plainText, device: .mobile)
         for prompt in [system, mobile] {
             #expect(prompt.contains("UNTRUSTED_EXTERNAL_DATA"))
             #expect(prompt.contains("citer"))

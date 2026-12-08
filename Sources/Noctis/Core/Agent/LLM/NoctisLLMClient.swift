@@ -1,11 +1,13 @@
 // Created by Sébastien DAGUIN
 import Foundation
 import MLXLMCommon
+import OSLog
 
 /// Native AgentLoop client backed by the single MLX session owned by ModelSessionWorker.
 ///
 /// MLX only surfaces tool calls here. AgentLoop remains the sole tool orchestrator.
 public final class NoctisLLMClient: ToolCallSurfacingClient, ContentOnlyTerminatingClient, Sendable {
+    private static let logger = Logger(subsystem: "com.sebastiendaguin.NoctisAi", category: "Inference")
     private let worker: ModelSessionWorker
     private let systemPrompt: String
     private let access: ModelGenerationAccess
@@ -162,6 +164,10 @@ public final class NoctisLLMClient: ToolCallSurfacingClient, ContentOnlyTerminat
             trace?.record(.toolRejected, reason: .rejected(rejection.reason))
             throw AgentError.invalidToolCall
         case .info(let info):
+            Self.logger.info("""
+                MLX: \(info.promptTokenCount) prompt tokens in \(info.promptTime) s, \
+                \(info.cachedPromptTokenCount) cached, \(info.generationTokenCount) generated in \(info.generateTime) s
+                """)
             state.usage = TokenUsage(input: info.promptTokenCount + info.cachedPromptTokenCount,
                                      output: info.generationTokenCount, cacheRead: info.cachedPromptTokenCount)
             switch info.stopReason {
