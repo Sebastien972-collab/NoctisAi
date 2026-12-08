@@ -186,6 +186,16 @@ struct MLXStreamCompatibilityTests {
         }
     }
 
+    @Test(arguments: [MLXModelProfile.bonsai, .gptOSS, .standard])
+    func webResearchCannotConsumeTheFinalSynthesisAllowance(_ profile: MLXModelProfile) throws {
+        for effort in [ReasoningEffort.fast, .balanced, .deep] {
+            let research = try #require(MLXWebGenerationPhase.research.parameters(profile: profile, effort: effort).maxTokens)
+            let final = try #require(MLXWebGenerationPhase.synthesis.parameters(profile: profile, effort: effort).maxTokens)
+            #expect(final == 1_024)
+            #expect(research + final == profile.maximumOutputTokens(for: effort))
+        }
+    }
+
     private func makeClient(events: [Generation], profile: MLXModelProfile = .standard)
     async throws -> NoctisLLMClient {
         let probe = ScriptProbe([events.map(ScriptStep.generation)])

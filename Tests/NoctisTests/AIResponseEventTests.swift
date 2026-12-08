@@ -65,44 +65,59 @@ struct AIResponseEventTests {
         #expect(mapper.events(for: event).isEmpty)
     }
 
-    @Test func macToolDispatchReportsTheActualArgumentsAndMatchingResult() async throws {
+    @Test func appChatSharesToolExecutionAndCanStartANewConversation() async throws {
         let search = FoundationModelsWebFixtureSearch(.succeeds)
-        let dispatcher = NoctisToolDispatcher(
-            registry: NoctisToolRegistry(),
-            web: WebToolDispatcher(searchService: search, pasgeService: ReliabilityPageService())
-        )
-        let call = MLXLMCommon.ToolCall(function: .init(name: "web_search", arguments: ["query": .string("Swift")]),
-                                        id: "search001")
-        let (stream, output) = AsyncThrowingStream<AIResponseEvent, Error>.makeStream()
-        let result = try await MLXChatSession.dispatch(call, using: dispatcher, output: output)
-        output.finish()
-        var events: [AIResponseEvent] = []
-        for try await event in stream { events.append(event) }
-        #expect(await search.queries == ["Swift"])
-        #expect(events == [
-            .toolStarted(id: "search001", name: "web_search", arguments: "{\"query\":\"Swift\"}"),
-            .toolCompleted(id: "search001", name: "web_search", result: result, isError: false)
+        let probe = ScriptProbe([
+            [.call("web_search", "search001", ["query": .string("Swift")])],
+            [.text("Réponse sourcée")], [.text("Suite")], [.text("Nouveau fil")]
         ])
+        let service = MLXModelService(webSearchService: search, sessionFactory: { _ in ScriptSession(probe) })
+        try await service.load()
+        let events = Mutex<[AIResponseEvent]>([])
+        try await service.withResponseEvents(prompt: "Swift", reasoningEffort: .deep) { stream in
+            for try await event in stream { events.withLock { $0.append(event) } }
+        }
+        #expect(await search.queries == ["Swift"])
+        #expect(events.withLock { $0 }.contains {
+            if case let .toolStarted(id, name, arguments) = $0 {
+                return id == "search001" && name == "web_search" && arguments.contains("Swift")
+            }
+            return false
+        })
+        #expect(events.withLock { $0 }.contains {
+            if case let .toolCompleted(id, name, result, isError) = $0 {
+                return id == "search001" && name == "web_search" && result.contains("SOURCE_1") && !isError
+            }
+            return false
+        })
+        try await service.withResponse(prompt: "Suite") { stream in for try await _ in stream {} }
+        #expect(probe.state.withLock { $0.histories.last } == ["user", "assistant", "tool", "assistant", "user"])
+        try await service.resetConversation(history: [])
+        try await service.withResponse(prompt: "Nouveau fil") { stream in for try await _ in stream {} }
+        #expect(probe.state.withLock { $0.histories.last } == ["user"])
     }
 
-    @Test func cancelledMacToolNeverPublishesSuccessOrFailureAsAConfirmedResult() async throws {
+    @Test func cancellingTheAppRequestJoinsTheToolAndReleasesTheNextTurn() async throws {
         let search = FoundationModelsWebFixtureSearch(.suspends)
-        let dispatcher = NoctisToolDispatcher(
-            registry: NoctisToolRegistry(),
-            web: WebToolDispatcher(searchService: search, pasgeService: ReliabilityPageService())
-        )
-        let call = MLXLMCommon.ToolCall(function: .init(name: "web_search", arguments: ["query": .string("Swift")]),
-                                        id: "search001")
-        let (stream, output) = AsyncThrowingStream<AIResponseEvent, Error>.makeStream()
-        let dispatch = Task { try await MLXChatSession.dispatch(call, using: dispatcher, output: output) }
+        let probe = ScriptProbe([[.call("web_search", "search001", ["query": .string("Swift")])], [.text("Suite")]])
+        let service = MLXModelService(webSearchService: search, sessionFactory: { _ in ScriptSession(probe) })
+        try await service.load()
+        let events = Mutex<[AIResponseEvent]>([])
+        let response = Task {
+            try await service.withResponseEvents(prompt: "Swift") { stream in
+                for try await event in stream { events.withLock { $0.append(event) } }
+            }
+        }
         for await _ in search.started { break }
-        dispatch.cancel()
-        await #expect(throws: CancellationError.self) { _ = try await dispatch.value }
-        output.finish()
-        var events: [AIResponseEvent] = []
-        for try await event in stream { events.append(event) }
-        #expect(events == [.toolStarted(id: "search001", name: "web_search", arguments: "{\"query\":\"Swift\"}")])
+        await service.cancelGeneration()
+        await #expect(throws: CancellationError.self) { try await response.value }
+        #expect(!events.withLock { $0 }.contains {
+            if case .toolCompleted(_, _, _, false) = $0 { return true }
+            return false
+        })
         #expect(await search.cancellations == 1)
+        try await service.withResponse(prompt: "Suite") { stream in for try await _ in stream {} }
+        #expect(probe.state.withLock { $0.maxActive } == 1)
     }
 }
 

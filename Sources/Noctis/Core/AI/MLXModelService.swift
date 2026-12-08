@@ -17,7 +17,7 @@ import MLXHuggingFace
 
 private struct MLXResponse: Sendable {
     let stream: AsyncThrowingStream<AIResponseEvent, Error>
-    let cancellation: GenerationCancellation
+    let cancel: @Sendable () -> Void
     let task: Task<Void, Never>
 }
 
@@ -41,7 +41,9 @@ public actor MLXModelService: AIModelService, WorkspaceAuthorizing {
     private let factory: ModelSessionWorker.Factory
     private var worker: ModelSessionWorker?
     private var generation: Task<Void, Never>?
-    private var cancellation: GenerationCancellation?
+    private var cancelActiveResponse: (@Sendable () -> Void)?
+    private var conversationHistory: [ChatMessage] = []
+    private var conversationInstructions: [String] = []
     private var isResetting = false
 
     public init(presentation: NoctisPresentationInstructions = .markdown) {
@@ -87,7 +89,6 @@ public actor MLXModelService: AIModelService, WorkspaceAuthorizing {
             }
             await reference.set(model)
             let registry = NoctisToolRegistry(workspace: access.registry)
-            let toolDispatcher = NoctisToolDispatcher(registry: registry, web: dispatcher)
             return MLXChatSession(model: model, session: ChatSession(
                 model,
                 instructions: NoctisSystemPromptBuilder.build(
@@ -96,15 +97,16 @@ public actor MLXModelService: AIModelService, WorkspaceAuthorizing {
                 generateParameters: profile.generationParameters,
                 additionalContext: profile.additionalContext,
                 tools: registry.schemas,
-                toolDispatch: { call in try await toolDispatcher.execute(call) }
-            ), workspaceAccess: access, webDispatcher: dispatcher, presentation: presentation, profile: profile)
+                toolDispatch: nil
+            ), profile: profile)
         }
     }
 
-    init(sessionFactory: @escaping ModelSessionWorker.Factory) {
+    init(webSearchService: any WebSearchService = SearXNGService(),
+         sessionFactory: @escaping ModelSessionWorker.Factory) {
         presentation = .markdown
         workspaceAccess = WorkspaceToolAccess()
-        webDispatcher = WebToolDispatcher(searchService: SearXNGService(), pasgeService: HTTPWebPageService())
+        webDispatcher = WebToolDispatcher(searchService: webSearchService, pasgeService: HTTPWebPageService())
         agentModelReference = nil
         factory = sessionFactory
     }
@@ -133,11 +135,15 @@ public actor MLXModelService: AIModelService, WorkspaceAuthorizing {
         guard loadState == .loaded, let worker else { throw MLXModelServiceError.modelNotLoaded }
         let registry = NoctisToolRegistry(workspace: workspaceAccess.registry)
         let presentation = presentation
+        let extraInstructions = conversationInstructions
         return NoctisLLMClient(
             worker: worker,
             systemPrompt: NoctisSystemPromptBuilder.build(registry: registry, presentation: presentation),
             access: generationAccess,
-            instructions: { NoctisSystemPromptBuilder.build(registry: registry, presentation: presentation) }
+            instructions: {
+                ([NoctisSystemPromptBuilder.build(registry: registry, presentation: presentation)] + extraInstructions)
+                    .joined(separator: "\n\n")
+            }
         )
     }
 
@@ -183,6 +189,8 @@ public actor MLXModelService: AIModelService, WorkspaceAuthorizing {
         // Reset before changing capability scopes: local file contents must never enter Web-only history.
         try await worker?.reset(history: [])
         try Task.checkCancellation()
+        conversationHistory = []
+        conversationInstructions = []
         workspaceAccess.authorize(workspace)
         generationAccess.invalidate()
     }
@@ -197,6 +205,14 @@ public actor MLXModelService: AIModelService, WorkspaceAuthorizing {
         let lease = try generationAccess.acquire()
         defer { generationAccess.release(lease) }
         try await worker.reset(history: history)
+        conversationHistory = history.compactMap {
+            switch $0.role {
+            case .user: .user($0.content)
+            case .assistant: .assistant(AssistantMessage(content: $0.content))
+            case .system: nil
+            }
+        }
+        conversationInstructions = history.filter { $0.role == .system }.map(\.content)
         generationAccess.invalidate()
     }
 
@@ -222,11 +238,11 @@ public actor MLXModelService: AIModelService, WorkspaceAuthorizing {
             try await consume(response.stream)
             try Task.checkCancellation()
         } catch {
-            response.cancellation.cancel()
+            response.cancel()
             await response.task.value
             throw error
         }
-        response.cancellation.cancel()
+        response.cancel()
         await response.task.value
     }
 
@@ -237,10 +253,14 @@ public actor MLXModelService: AIModelService, WorkspaceAuthorizing {
             throw MLXModelServiceError.generationInProgress
         }
 
+        if worker.supportsStructuredGeneration {
+            return try startAgentResponse(prompt: prompt, reasoningEffort: reasoningEffort)
+        }
+
         let lease = try generationAccess.acquire()
         let (stream, output) = AsyncThrowingStream<AIResponseEvent, Error>.makeStream()
         let cancellation = GenerationCancellation()
-        self.cancellation = cancellation
+        cancelActiveResponse = cancellation.cancel
         output.onTermination = { termination in
             if case .cancelled = termination { cancellation.cancel() }
         }
@@ -255,11 +275,38 @@ public actor MLXModelService: AIModelService, WorkspaceAuthorizing {
             }
             self.generationAccess.release(lease)
             self.generation = nil
-            self.cancellation = nil
+            self.cancelActiveResponse = nil
             output.finish(throwing: failure)
         }
         generation = task
-        return MLXResponse(stream: stream, cancellation: cancellation, task: task)
+        return MLXResponse(stream: stream, cancel: cancellation.cancel, task: task)
+    }
+
+    /// iOS and macOS chat share the CLI's tool routing, budgets and recovery transcript.
+    private func startAgentResponse(prompt: String, reasoningEffort: ReasoningEffort) throws -> MLXResponse {
+        let agent = try makeNoctisCLIAgent()
+        let history = conversationHistory
+        let events = try agent.startStream(prompt: prompt, history: history, reasoningEffort: reasoningEffort)
+        let (stream, output) = AsyncThrowingStream<AIResponseEvent, Error>.makeStream()
+        let task = Task {
+            let (transcript, error) = await IOSConversationTranscript.collect(
+                events, prompt: prompt, history: history, output: output
+            )
+            agent.endSession()
+            _ = await agent.settledHistory()
+            if !IOSConversationTranscript.preservesPriorHistory(error) {
+                conversationHistory = transcript.settled(error: error)
+            }
+            generation = nil
+            cancelActiveResponse = nil
+            output.finish(throwing: error)
+        }
+        cancelActiveResponse = agent.endSession
+        generation = task
+        output.onTermination = { termination in
+            if case .cancelled = termination { agent.endSession() }
+        }
+        return MLXResponse(stream: stream, cancel: agent.endSession, task: task)
     }
 
     public func respond(
@@ -293,7 +340,7 @@ public actor MLXModelService: AIModelService, WorkspaceAuthorizing {
     /// Waits for MLX's cache transaction to end before permitting another turn.
     public func cancelGeneration() async {
         let current = generation
-        cancellation?.cancel()
+        cancelActiveResponse?()
         await current?.value
     }
 }

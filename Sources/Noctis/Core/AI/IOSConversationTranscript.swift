@@ -1,5 +1,6 @@
 // Created by Sébastien DAGUIN
 import Foundation
+import NoctisAgent
 
 /// Archives full host history even when AgentLoop shortens its model context.
 struct IOSConversationTranscript: Sendable {
@@ -36,5 +37,40 @@ struct IOSConversationTranscript: Sendable {
 
     func settled(error: (any Error)?) -> [ChatMessage] {
         transcript.final ?? transcript.interrupted(error: error)
+    }
+}
+
+extension IOSConversationTranscript {
+    static func collect(
+        _ events: AsyncThrowingStream<StreamEvent, Error>, prompt: String, history: [ChatMessage],
+        output: AsyncThrowingStream<AIResponseEvent, Error>.Continuation
+    ) async -> (IOSConversationTranscript, (any Error)?) {
+        var transcript = IOSConversationTranscript(history: history, prompt: prompt)
+        var presentation = AIResponseEventMapper()
+        var terminalError: (any Error)? = IOSModelServiceError.incompleteResponse
+        do {
+            for try await event in events {
+                transcript.observe(event)
+                for value in presentation.events(for: event) { output.yield(value) }
+                if case .finished(_, _, let reason, _) = event.kind { terminalError = completionError(reason) }
+            }
+            return (transcript, terminalError)
+        } catch { return (transcript, error) }
+    }
+
+    static func preservesPriorHistory(_ error: (any Error)?) -> Bool {
+        switch error as? MLXModelServiceError {
+        case .contextLimit, .modelNotLoaded, .generationInProgress, .sessionInvalidated: true
+        default: error as? AgentError == .contextLimit
+        }
+    }
+
+    private static func completionError(_ reason: FinishReason?) -> (any Error)? {
+        switch reason {
+        case .completed: nil
+        case .maxIterationsReached: MLXModelServiceError.toolLimit
+        case .tokenBudgetExceeded: MLXModelServiceError.responseLimit
+        default: IOSModelServiceError.incompleteResponse
+        }
     }
 }

@@ -120,33 +120,30 @@ public final class NoctisCLIAgent: Sendable {
         history: [ChatMessage] = [],
         reasoningEffort: ReasoningEffort = .automatic
     ) -> AsyncThrowingStream<StreamEvent, Error> {
-        let effort = reasoningEffort.resolved(for: prompt)
-        return AsyncThrowingStream { output in
-            state.withLock { state in
-                guard !state.ended else {
-                    output.finish(throwing: MLXModelServiceError.sessionInvalidated)
-                    return
-                }
-                guard state.task == nil else {
-                    output.finish(throwing: MLXModelServiceError.generationInProgress)
-                    return
-                }
-                let lease: UUID
-                do { lease = try client.beginRun() } catch {
-                    output.finish(throwing: error)
-                    return
-                }
-                let runID = RunID()
-                state.lastRunID = runID
-                state.recoveryHistory = nil
-                let turn = Turn(prompt: prompt, history: history, reasoningEffort: effort)
-                let task = Task {
-                    await run(turn: turn, runID: runID, lease: lease, output: output)
-                }
-                state.task = task
-                output.onTermination = { _ in task.cancel() }
-            }
+        do {
+            return try startStream(prompt: prompt, history: history, reasoningEffort: reasoningEffort)
+        } catch {
+            return AsyncThrowingStream { $0.finish(throwing: error) }
         }
+    }
+
+    /// Acquire the shared generation lease before the caller can start another turn.
+    func startStream(prompt: String, history: [ChatMessage], reasoningEffort: ReasoningEffort)
+    throws -> AsyncThrowingStream<StreamEvent, Error> {
+        let turn = Turn(prompt: prompt, history: history, reasoningEffort: reasoningEffort.resolved(for: prompt))
+        let (stream, output) = AsyncThrowingStream<StreamEvent, Error>.makeStream()
+        try state.withLock { state in
+            guard !state.ended else { throw MLXModelServiceError.sessionInvalidated }
+            guard state.task == nil else { throw MLXModelServiceError.generationInProgress }
+            let lease = try client.beginRun()
+            let runID = RunID()
+            state.lastRunID = runID
+            state.recoveryHistory = nil
+            let task = Task { await run(turn: turn, runID: runID, lease: lease, output: output) }
+            state.task = task
+            output.onTermination = { _ in task.cancel() }
+        }
+        return stream
     }
 
     private typealias Output = AsyncThrowingStream<StreamEvent, Error>.Continuation
