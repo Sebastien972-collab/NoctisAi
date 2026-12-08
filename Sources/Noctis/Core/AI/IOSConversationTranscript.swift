@@ -25,7 +25,13 @@ struct IOSConversationTranscript: Sendable {
         case let .toolCallCompleted(id, name, result):
             messages.append(.tool(id: id, name: name, content: result.content))
             transcript.observe(event)
-        case let .finished(usage, content, reason, _):
+        case let .finished(usage, content, reason, finalHistory):
+            // A buffered Web answer is published atomically at finish, without an
+            // intermediate iterationCompleted. Keep that assistant turn in the app's transcript.
+            if reason == .completed, case .tool = messages.last,
+               let final = finalHistory.last, case .assistant(let answer) = final, answer.toolCalls.isEmpty {
+                messages.append(final)
+            }
             let history = (try? messages.sanitizedTerminalHistory(finalContent: content)) ?? messages
             transcript.observe(StreamEvent(kind: .finished(
                 tokenUsage: usage, content: content, reason: reason, history: history
