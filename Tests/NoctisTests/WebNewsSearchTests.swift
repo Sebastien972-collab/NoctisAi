@@ -33,6 +33,8 @@ struct WebNewsSearchTests {
         let ranked = WebNewsSearch.ranked([unrelated, primary, another, primary, other],
                                           query: "news Swift", timeRange: .day, category: .news, now: clock)
         #expect(ranked.map(\.title) == [primary.title, other.title, another.title])
+        #expect(WebNewsSearch.ranked([unrelated], query: "news Swift", timeRange: .day,
+                                     category: .news, now: clock).isEmpty)
     }
 
     @Test func oldUnknownAndFutureOnlyResultsDoNotBecomeNewsEvidence() throws {
@@ -51,7 +53,8 @@ struct WebNewsSearchTests {
 
     private func make(_ host: String, _ title: String, _ date: String?) throws -> SearchResult {
         let origin = try #require(URL(string: "https://\(host)"))
-        return SearchResult(title: title, url: origin.appendingPathComponent(title), publishedDate: date)
+        let url = origin.appendingPathComponent(title.replacingOccurrences(of: " ", with: "-"))
+        return SearchResult(title: title, url: url, publishedDate: date)
     }
 }
 
@@ -69,7 +72,7 @@ private actor NewsSearchFixture: WebSearchService {
         return []
     }
 
-    func search(query: String, timeRange: WebSearchTimeRange?, 
+    func search(query: String, timeRange: WebSearchTimeRange?,
                 category: WebSearchCategory) async throws -> [SearchResult] {
         self.query = query
         self.timeRange = timeRange

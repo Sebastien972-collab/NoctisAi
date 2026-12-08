@@ -5,7 +5,7 @@ enum WebNewsSearch {
     static func category(for text: String, requested: WebSearchCategory? = nil) -> WebSearchCategory {
         if let requested { return requested }
         let words = tokens(String(text.prefix(2_000)))
-        let newsTerms: Set<String> = ["news", "headlines", "actualite", "actualites", "actus"]
+        let newsTerms: Set<String> = ["news", "headlines", "actualite", "actualites", "actu", "actus"]
         let newsPhrases: [Set<String>] = [["revue", "presse"], ["dernieres", "nouvelles"], ["nouvelles", "jour"]]
         return !words.isDisjoint(with: newsTerms) || newsPhrases.contains(where: { $0.isSubset(of: words) })
             ? .news : .general
@@ -35,12 +35,15 @@ enum WebNewsSearch {
         let earliest = cutoff(for: timeRange ?? .day, now: now)
         let candidates = bounded.enumerated().compactMap { position, result -> Article? in
             guard let raw = result.publishedDate, let stamp = publication(raw),
-                  stamp.overlaps(start: earliest, end: now), let host = result.url.host()?.lowercased() else {
+                  stamp.overlaps(start: earliest, end: now),
+                  let url = try? PublicWebURLPolicy.validate(result.url.absoluteString),
+                  let host = url.host()?.lowercased() else {
                 return nil
             }
             let title = tokens(String(result.title.prefix(512)))
             let excerpt = tokens(String((result.content ?? "").prefix(2_000)))
             let relevance = 2 * topic.intersection(title).count + topic.intersection(excerpt).count
+            guard topic.isEmpty || relevance > 0 else { return nil }
             return Article(result: result, date: stamp.start, relevance: relevance, position: position,
                            publisher: host.hasPrefix("www.") ? String(host.dropFirst(4)) : host)
         }
@@ -49,9 +52,7 @@ enum WebNewsSearch {
             if lhs.date != rhs.date { return lhs.date > rhs.date }
             return lhs.position < rhs.position
         }
-        // Keep the engine's own semantic matches if there are no lexical matches (e.g. translated headlines).
-        let matched = ordered.filter { $0.relevance > 0 }
-        return diversify(matched.isEmpty ? ordered : matched)
+        return diversify(ordered)
     }
 
     private static func diversify(_ candidates: [Article]) -> [SearchResult] {
@@ -114,7 +115,11 @@ enum WebNewsSearch {
 
     // SearchResult already validated the Gregorian day, offset and source precision.
     private static func publication(_ raw: String) -> Publication? {
-        let text = raw.replacingOccurrences(of: " ", with: "T")
+        var text = raw.replacingOccurrences(of: " ", with: "T")
+        // SearXNG also sends offsets in the form +0100 instead of +01:00.
+        if text.range(of: #"[+-][0-9]{4}$"#, options: .regularExpression) != nil {
+            text.insert(":", at: text.index(text.endIndex, offsetBy: -2))
+        }
         if text.hasSuffix("Z") || text.dropFirst(10).contains(where: { $0 == "+" || $0 == "-" }) {
             let formatter = ISO8601DateFormatter()
             formatter.formatOptions = text.contains(".") ? [.withInternetDateTime, .withFractionalSeconds]
