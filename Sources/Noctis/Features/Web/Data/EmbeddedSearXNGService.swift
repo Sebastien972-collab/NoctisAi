@@ -153,37 +153,7 @@ public actor EmbeddedSearXNGService: WebSearchService {
         if process?.isRunning == true, endpoint != nil { return }
         await stopProcess()
         try Task.checkCancellation()
-        guard FileManager.default.isExecutableFile(atPath: pythonExecutable.path) else {
-            throw EmbeddedSearXNGError.runtimeUnavailable
-        }
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("noctis-searxng-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
-                                               attributes: [.posixPermissions: 0o700])
-        directory = root
-        let secret = UUID().uuidString + UUID().uuidString
-        let settings = """
-        use_default_settings: true
-        engines:
-          - name: readerfunded
-            inactive: false
-            categories: [news]
-        general:
-          debug: false
-          enable_metrics: false
-        server:
-          secret_key: "\(secret)"
-          bind_address: "127.0.0.1"
-          limiter: false
-          public_instance: false
-          image_proxy: false
-        search:
-          formats: [json]
-        outgoing:
-          request_timeout: 5.0
-          max_request_timeout: 10.0
-        """
-        try Data(settings.utf8).write(to: root.appendingPathComponent("settings.yml"))
+        let root = try prepareRuntimeDirectory()
         let authentication = UUID().uuidString + UUID().uuidString
         let child = Process()
         child.executableURL = pythonExecutable
@@ -301,5 +271,42 @@ public actor EmbeddedSearXNGService: WebSearchService {
     os.replace(ready + ".tmp", ready)
     server.serve_forever()
     """#
+}
+
+private extension EmbeddedSearXNGService {
+    func prepareRuntimeDirectory() throws -> URL {
+        guard FileManager.default.isExecutableFile(atPath: pythonExecutable.path) else {
+            throw EmbeddedSearXNGError.runtimeUnavailable
+        }
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("noctis-searxng-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
+                                               attributes: [.posixPermissions: 0o700])
+        directory = root
+        let secret = UUID().uuidString + UUID().uuidString
+        let settings = """
+        use_default_settings: true
+        engines:
+          - name: readerfunded
+            inactive: false
+            categories: [news]
+        general:
+          debug: false
+          enable_metrics: false
+        server:
+          secret_key: "\(secret)"
+          bind_address: "127.0.0.1"
+          limiter: false
+          public_instance: false
+          image_proxy: false
+        search:
+          formats: [json]
+        outgoing:
+          request_timeout: 5.0
+          max_request_timeout: 10.0
+        """
+        try Data(settings.utf8).write(to: root.appendingPathComponent("settings.yml"))
+        return root
+    }
 }
 #endif
