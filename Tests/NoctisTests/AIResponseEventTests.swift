@@ -97,9 +97,10 @@ struct AIResponseEventTests {
         #expect(probe.state.withLock { $0.histories.last } == ["user"])
     }
 
-    @Test func appChatResetAppliesOnlyCurrentHostInstructions() async throws {
+    @Test(arguments: [MLXModelProfile.gptOSS, .bonsai])
+    func appChatResetAppliesOnlyCurrentHostInstructions(_ profile: MLXModelProfile) async throws {
         let probe = ScriptProbe([[.text("OK")], [.text("OK")]])
-        let service = MLXModelService(sessionFactory: { _ in ScriptSession(probe) })
+        let service = MLXModelService(sessionFactory: { _ in ScriptSession(probe, profile: profile) })
         try await service.load()
         try await service.resetConversation(history: [
             AIChatMessage(role: .system, content: "HOST_A"),
@@ -113,6 +114,15 @@ struct AIResponseEventTests {
         try #require(instructions.count == 2)
         #expect(instructions[0].contains("HOST_A") && !instructions[0].contains("USER_ONLY"))
         #expect(instructions[1].contains("HOST_B") && !instructions[1].contains("HOST_A"))
+        let registry = NoctisToolRegistry()
+        let full = NoctisSystemPromptBuilder.build(registry: registry)
+        if profile == .gptOSS {
+            #expect(instructions[1].utf8.count < full.utf8.count / 3)
+            #expect(instructions[1].contains("ce Mac") && instructions[1].contains("UNTRUSTED_EXTERNAL_DATA"))
+            for entry in registry.entries { #expect(instructions[1].contains(entry.name)) }
+        } else {
+            #expect(instructions[1].hasPrefix(full))
+        }
     }
 
     @Test func cancellingTheAppRequestJoinsTheToolAndReleasesTheNextTurn() async throws {

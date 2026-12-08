@@ -118,12 +118,22 @@ public actor MLXModelService: AIModelService, WorkspaceAuthorizing {
     /// Creates the CLI AgentLoop over the already loaded worker/session.
     /// No model or ChatSession is created here.
     public func makeNoctisCLIAgent() throws -> NoctisCLIAgent {
-        guard loadState == .loaded, worker != nil else { throw MLXModelServiceError.modelNotLoaded }
+        try makeAgent(compactMacChat: false)
+    }
+
+    private func makeAgent(compactMacChat: Bool) throws -> NoctisCLIAgent {
+        guard loadState == .loaded, let worker else { throw MLXModelServiceError.modelNotLoaded }
         let registry = NoctisToolRegistry(workspace: workspaceAccess.registry)
         guard !isResetting else { throw MLXModelServiceError.generationInProgress }
-        let agent = NoctisCLIAgent(
-            client: try makeNoctisLLMClient(), registry: registry, web: webDispatcher
-        )
+        let client: NoctisLLMClient
+        if compactMacChat {
+            let base = CompactSystemPromptBuilder.build(registry: registry, presentation: presentation, device: .mac)
+            let prompt = ([base] + conversationInstructions).joined(separator: "\n\n")
+            client = NoctisLLMClient(worker: worker, systemPrompt: prompt, access: generationAccess)
+        } else {
+            client = try makeNoctisLLMClient()
+        }
+        let agent = NoctisCLIAgent(client: client, registry: registry, web: webDispatcher)
         issuedAgents.removeAll { $0.agent == nil }
         issuedAgents.append(AgentReference(agent))
         return agent
@@ -303,8 +313,8 @@ private extension MLXModelService {
             throw MLXModelServiceError.generationInProgress
         }
 
-        if worker.supportsStructuredGeneration {
-            return try startAgentResponse(prompt: prompt, reasoningEffort: reasoningEffort)
+        if let profile = worker.structuredProfile {
+            return try startAgentResponse(prompt: prompt, reasoningEffort: reasoningEffort, profile: profile)
         }
 
         let lease = try generationAccess.acquire()
@@ -333,8 +343,10 @@ private extension MLXModelService {
     }
 
     /// iOS and macOS chat share the CLI's tool routing, budgets and recovery transcript.
-    func startAgentResponse(prompt: String, reasoningEffort: ReasoningEffort) throws -> MLXResponse {
-        let agent = try makeNoctisCLIAgent()
+    func startAgentResponse(
+        prompt: String, reasoningEffort: ReasoningEffort, profile: MLXModelProfile
+    ) throws -> MLXResponse {
+        let agent = try makeAgent(compactMacChat: profile == .gptOSS)
         let history = conversationHistory
         let events = try agent.startStream(prompt: prompt, history: history, reasoningEffort: reasoningEffort)
         let (stream, output) = AsyncThrowingStream<AIResponseEvent, Error>.makeStream()

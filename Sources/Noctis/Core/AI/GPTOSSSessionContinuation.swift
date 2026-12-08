@@ -4,8 +4,8 @@ import Foundation
 import MLXLMCommon
 import os
 
-/// Reuses Harmony's private KV state only for the tool result it actually generated.
-final class GPTOSSToolContinuation: Sendable {
+/// Tracks the one public transcript that can continue the live Harmony session.
+final class GPTOSSSessionContinuation: Sendable {
     struct Request: Sendable {
         let id = UUID()
         let messages: [Data]
@@ -14,21 +14,28 @@ final class GPTOSSToolContinuation: Sendable {
         let reasoningEffort: ReasoningEffort
     }
 
+    private enum NextMessage: Sendable {
+        case user
+        case tool(id: String, name: String)
+    }
+
     private struct Pending: Sendable {
         let messages: [Data]
         let tools: Data
         let instructions: String
         let reasoningEffort: ReasoningEffort
-        let callID: String
-        let toolName: String
+        let next: NextMessage
 
         func matches(_ request: Request, result: Message) -> Bool {
-            request.messages.dropLast().elementsEqual(messages)
-                && request.tools == tools && request.instructions == instructions
-                && request.reasoningEffort == reasoningEffort
-                && result["role"] as? String == "tool"
-                && result["tool_call_id"] as? String == callID
-                && result["name"] as? String == toolName
+            guard request.messages.dropLast().elementsEqual(messages), request.tools == tools,
+                  request.instructions == instructions, request.reasoningEffort == reasoningEffort else { return false }
+            switch next {
+            case .user:
+                return result["role"] as? String == "user"
+            case .tool(let id, let name):
+                return result["role"] as? String == "tool" && result["tool_call_id"] as? String == id
+                    && result["name"] as? String == name
+            }
         }
     }
 
@@ -106,12 +113,20 @@ final class GPTOSSToolContinuation: Sendable {
     }
 
     private func record(request: Request, content: String, calls: [MLXLMCommon.ToolCall]) {
-        guard calls.count == 1, let call = calls.first, let id = call.id,
-              let signature = try? Self.signature(DefaultMessageGenerator().generate(
-                message: .assistant(content, toolCalls: calls))) else { return }
+        let next: NextMessage
+        if calls.isEmpty, !content.isEmpty {
+            next = .user
+        } else if calls.count == 1, let call = calls.first, let id = call.id {
+            next = .tool(id: id, name: call.function.name)
+        } else {
+            return
+        }
+        let assistant = MLXLMCommon.Chat.Message.assistant(content, toolCalls: calls.isEmpty ? nil : calls)
+        let message = DefaultMessageGenerator().generate(message: assistant)
+        guard let signature = try? Self.signature(message) else { return }
         let pending = Pending(messages: request.messages + [signature], tools: request.tools,
                               instructions: request.instructions, reasoningEffort: request.reasoningEffort,
-                              callID: id, toolName: call.function.name)
+                              next: next)
         state.withLock {
             guard $0.requestID == request.id else { return }
             $0.pending = pending

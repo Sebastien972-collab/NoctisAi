@@ -142,11 +142,11 @@ final class ModelSessionWorker: Sendable {
 
     private let requests: AsyncStream<Command>.Continuation
 
-    let supportsStructuredGeneration: Bool
+    let structuredProfile: MLXModelProfile?
 
-    private init(requests: AsyncStream<Command>.Continuation, supportsStructuredGeneration: Bool) {
+    private init(requests: AsyncStream<Command>.Continuation, structuredProfile: MLXModelProfile?) {
         self.requests = requests
-        self.supportsStructuredGeneration = supportsStructuredGeneration
+        self.structuredProfile = structuredProfile
     }
 
     deinit { requests.finish() }
@@ -163,7 +163,7 @@ final class ModelSessionWorker: Sendable {
                 do {
                     let session = try await factory(progress)
                     ready.resume(returning: ModelSessionWorker(
-                        requests: requests, supportsStructuredGeneration: session is any StructuredModelSession
+                        requests: requests, structuredProfile: (session as? any StructuredModelSession)?.profile
                     ))
                     for await command in stream {
                         await execute(command, session: session)

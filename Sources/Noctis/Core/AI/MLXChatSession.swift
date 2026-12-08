@@ -7,7 +7,7 @@ final class MLXChatSession: StructuredModelSession {
     private let model: ModelContainer
     private var session: ChatSession
     let profile: MLXModelProfile
-    private let toolContinuation = GPTOSSToolContinuation()
+    private let sessionContinuation = GPTOSSSessionContinuation()
 
     init(model: ModelContainer, session: ChatSession, profile: MLXModelProfile) {
         self.model = model
@@ -41,15 +41,15 @@ final class MLXChatSession: StructuredModelSession {
         session.generateParameters = phase.parameters(profile: profile, effort: effort)
         session.additionalContext = profile.additionalContext(for: effort)
         guard let pending = messages.last else {
-            toolContinuation.invalidate()
+            sessionContinuation.invalidate()
             return session.streamDetails(to: [])
         }
         let continuation = profile == .gptOSS
-            ? toolContinuation.begin(messages: messages, tools: tools, instructions: instructions,
+            ? sessionContinuation.begin(messages: messages, tools: tools, instructions: instructions,
                                      reasoningEffort: effort) : nil
         if continuation?.canReuseSession != true {
-            // A new or changed transcript must prefill once. A matching Harmony tool
-            // result keeps the live cache, including analysis absent from public history.
+            // Rebuild on edits, scope changes and unverified completions. For an exact
+            // continuation MLX reconciles the new prompt with its live token cache.
             session = ChatSession(
                 model,
                 instructions: instructions,
@@ -67,11 +67,11 @@ final class MLXChatSession: StructuredModelSession {
         session.generateParameters.toolCallPolicy = .init(recovery: .disabled, validation: .strict)
         let upstream = session.streamDetails(to: [pending])
         guard let continuation else { return upstream }
-        return toolContinuation.observe(upstream, request: continuation.request)
+        return sessionContinuation.observe(upstream, request: continuation.request)
     }
 
     func reset(history: [AIChatMessage]) async throws {
-        toolContinuation.invalidate()
+        sessionContinuation.invalidate()
         // The next structured request carries the host's complete transcript. Drop cached
         // messages immediately on scope changes while retaining the loaded model weights.
         session = ChatSession(model, generateParameters: profile.generationParameters,
