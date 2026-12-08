@@ -47,12 +47,6 @@ struct RealModelQualificationTests {
             if index == 12 { try await service.authorizeWorkspace(nil) }
             try await service.resetConversation(history: [])
             let agent = try await service.makeNoctisCLIAgent()
-            if index == 14 {
-                await #expect(throws: MLXModelServiceError.noSearchResults) {
-                    for try await _ in agent.stream(prompt: prompt) {}
-                }
-                continue
-            }
             let history = try await measure(agent, prompt: prompt, history: [], scenario: "fixed-\(index + 1)")
             try verifyResponseFormat(history, scenario: index)
             let requiredTools = [5: "listFiles", 6: "readFile", 7: "searchCode"]
@@ -139,13 +133,11 @@ struct RealModelQualificationTests {
             try await service.resetConversation(history: [])
             let agent = try await service.makeNoctisCLIAgent()
             let started = ProcessInfo.processInfo.systemUptime
-            await #expect(throws: MLXModelServiceError.noSearchResults) {
-                for try await _ in agent.stream(prompt: "Recherche sur le Web la documentation Swift.") {}
-            }
-            #expect(agent.traceRecorder.events().compactMap(\.tool).filter { $0.status == .executing }.count == 1)
-            let history = try #require(agent.recoveryHistory)
-            #expect(history.last == .assistant(AssistantMessage(
-                content: MLXModelServiceError.noSearchResults.localizedDescription)))
+            let history = try await measure(agent, prompt: "Recherche sur le Web la documentation Swift.",
+                                            history: [], scenario: "empty-search")
+            let calls = agent.traceRecorder.events().compactMap(\.tool).filter { $0.status == .executing }
+            #expect((1...2).contains(calls.count))
+            #expect(history.last == .assistant(AssistantMessage(content: WebResearchProgress().answer(""))))
             _ = try NoctisLLMClient.messages(history + [.user("Suite")])
             print("QUALIFICATION empty_search_\(index)_seconds=\(ProcessInfo.processInfo.systemUptime - started)")
             fflush(stdout)

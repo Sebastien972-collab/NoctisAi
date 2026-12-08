@@ -83,11 +83,16 @@ public actor EmbeddedSearXNGService: WebSearchService {
     }
 
     public func search(query: String, timeRange: WebSearchTimeRange?) async throws -> [SearchResult] {
+        try await search(query: query, timeRange: timeRange, category: .general)
+    }
+
+    public func search(query: String, timeRange: WebSearchTimeRange?,
+                       category: WebSearchCategory) async throws -> [SearchResult] {
         try Task.checkCancellation()
         try SearXNGService.validate(query: query)
         guard operation == nil, !stopping else { throw EmbeddedSearXNGError.busy }
         idleTask?.cancel()
-        let task = Task { try await self.performSearch(query: query, timeRange: timeRange) }
+        let task = Task { try await self.performSearch(query: query, timeRange: timeRange, category: category) }
         operation = task
         defer {
             operation = nil
@@ -113,12 +118,14 @@ public actor EmbeddedSearXNGService: WebSearchService {
         stopping = false
     }
 
-    private func performSearch(query: String, timeRange: WebSearchTimeRange?) async throws -> [SearchResult] {
+    private func performSearch(query: String, timeRange: WebSearchTimeRange?,
+                               category: WebSearchCategory) async throws -> [SearchResult] {
         do {
             try await startIfNeeded()
             try Task.checkCancellation()
             guard let endpoint, let token else { throw EmbeddedSearXNGError.runtimeUnavailable }
-            return try await SearXNGService(baseURL: endpoint, token: token).search(query: query, timeRange: timeRange)
+            return try await SearXNGService(baseURL: endpoint, token: token)
+                .search(query: query, timeRange: timeRange, category: category)
         } catch {
             // Discard a failed/cancelled worker; the next search can start a clean one.
             await stopProcess()
@@ -157,6 +164,10 @@ public actor EmbeddedSearXNGService: WebSearchService {
         let secret = UUID().uuidString + UUID().uuidString
         let settings = """
         use_default_settings: true
+        engines:
+          - name: readerfunded
+            inactive: false
+            categories: [news]
         general:
           debug: false
           enable_metrics: false

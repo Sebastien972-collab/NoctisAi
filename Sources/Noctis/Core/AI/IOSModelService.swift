@@ -278,8 +278,10 @@ extension IOSModelService {
     ) async {
         // The reader drains committed events after cancellation, preserving completed tool results.
         let reader = Task {
-            await Self.readEvents(prompt: input.prompt, history: input.history, agent: agent,
-                                  output: output, reasoningEffort: input.reasoningEffort)
+            let events = agent.stream(prompt: input.prompt, history: input.history,
+                                      reasoningEffort: input.reasoningEffort)
+            return await IOSConversationTranscript.collect(events, prompt: input.prompt,
+                                                           history: input.history, output: output)
         }
         let (transcript, failure) = await withTaskCancellationHandler {
             await reader.value
@@ -288,44 +290,11 @@ extension IOSModelService {
         _ = await agent.settledHistory()
         let error: (any Error)? = Task.isCancelled && !transcript.completed ? CancellationError() : failure
         if generation?.id == id {
-            conversationHistory = Self.preservesPriorHistory(error) ? input.history : transcript.settled(error: error)
+            conversationHistory = IOSConversationTranscript.preservesPriorHistory(error)
+                ? input.history : transcript.settled(error: error)
             generation = nil
         }
         output.finish(throwing: error)
-    }
-
-    private static func readEvents(
-        prompt: String, history: [ChatMessage], agent: NoctisCLIAgent,
-        output: AsyncThrowingStream<AIResponseEvent, Error>.Continuation,
-        reasoningEffort: ReasoningEffort
-    ) async -> (IOSConversationTranscript, (any Error)?) {
-        var transcript = IOSConversationTranscript(history: history, prompt: prompt)
-        var presentation = AIResponseEventMapper()
-        var terminalError: (any Error)? = IOSModelServiceError.incompleteResponse
-        do {
-            for try await event in agent.stream(prompt: prompt, history: history, reasoningEffort: reasoningEffort) {
-                transcript.observe(event)
-                for value in presentation.events(for: event) { output.yield(value) }
-                if case .finished(_, _, let reason, _) = event.kind { terminalError = completionError(reason) }
-            }
-            return (transcript, terminalError)
-        } catch { return (transcript, error) }
-    }
-
-    private static func preservesPriorHistory(_ error: (any Error)?) -> Bool {
-        switch error as? MLXModelServiceError {
-        case .contextLimit, .modelNotLoaded, .generationInProgress, .sessionInvalidated: true
-        default: error as? AgentError == .contextLimit
-        }
-    }
-
-    private static func completionError(_ reason: FinishReason?) -> (any Error)? {
-        switch reason {
-        case .completed: nil
-        case .maxIterationsReached: MLXModelServiceError.toolLimit
-        case .tokenBudgetExceeded: MLXModelServiceError.responseLimit
-        default: IOSModelServiceError.incompleteResponse
-        }
     }
 }
 #endif

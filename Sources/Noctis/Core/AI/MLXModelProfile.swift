@@ -97,3 +97,21 @@ enum MLXModelProfile: Equatable, Sendable {
         }
     }
 }
+
+enum MLXWebGenerationPhase: Sendable {
+    case ordinary, research, synthesis
+
+    // This allocation is independent of every research call. The final pass cannot call tools,
+    // uses the fast/non-thinking preset, and has its own output allowance in the model window.
+    static let synthesisTokens = 1_024
+
+    func parameters(profile: MLXModelProfile, effort: ReasoningEffort) -> GenerateParameters {
+        var parameters = profile.generationParameters(for: self == .synthesis ? .fast : effort)
+        switch self {
+        case .ordinary: break
+        case .research: parameters.maxTokens = profile.maximumOutputTokens(for: effort) - Self.synthesisTokens
+        case .synthesis: parameters.maxTokens = Self.synthesisTokens
+        }
+        return parameters
+    }
+}

@@ -162,6 +162,7 @@ public final class Agent<C: ToolContext>: Sendable {
 
 struct AgentLoopState {
     var messages: [ChatMessage]
+    var webResearch: WebResearchProgress?
     var historyWasRewrittenLocally: Bool = false
     var budgetPhase: ContextBudgetPhase?
     var sessionAllowlist: Set<String> = []

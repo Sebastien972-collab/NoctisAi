@@ -85,9 +85,8 @@ public final class NoctisLLMClient: ToolCallSurfacingClient, ContentOnlyTerminat
             acquired = true
             trace?.record(.generationStarted)
             try Task.checkCancellation()
-            let effort = (requestContext?.reasoningEffort ?? .fast).resolved(for: Self.lastUserPrompt(messages))
             let state = try await generateWithContextRecovery(messages: messages, tools: tools,
-                                                              output: output, trace: trace, reasoningEffort: effort)
+                                                              output: output, trace: trace, context: requestContext)
             try Task.checkCancellation()
             guard state.hasContent || state.nextCallIndex > 0 else { throw MLXModelServiceError.emptyResponse }
             trace?.record(.generationCompleted)
@@ -107,13 +106,16 @@ public final class NoctisLLMClient: ToolCallSurfacingClient, ContentOnlyTerminat
     private func generateWithContextRecovery(
         messages: [ChatMessage], tools: [ToolDefinition],
         output: AsyncThrowingStream<StreamDelta, Error>.Continuation, trace: AgentTraceScope?,
-        reasoningEffort: ReasoningEffort
+        context: RequestContext?
     ) async throws -> GenerationState {
+        let reasoningEffort = (context?.reasoningEffort ?? .fast).resolved(for: Self.lastUserPrompt(messages))
+        let phase: MLXWebGenerationPhase = context?.isFinalWebSynthesis == true ? .synthesis : Self.webPhase(messages)
         let identifiers = Set(messages.flatMap { message -> [String] in
             if case .assistant(let assistant) = message { return assistant.toolCalls.map(\.id) }
             return []
         })
-        let prompt = instructions?() ?? systemPrompt
+        let basePrompt = instructions?() ?? systemPrompt
+        let prompt = phase == .synthesis ? basePrompt + "\n\n" + WebResearchProgress.synthesisInstruction : basePrompt
         var previous: [ChatMessage]?
         for level in 0...NoctisContextReduction.maximumLevel {
             try Task.checkCancellation()
@@ -125,7 +127,7 @@ public final class NoctisLLMClient: ToolCallSurfacingClient, ContentOnlyTerminat
             do {
                 let upstream = worker.streamDetails(messages: try Self.messages(candidate),
                                                     tools: tools.map(Self.tool), instructions: prompt,
-                                                    reasoningEffort: reasoningEffort)
+                                                    reasoningEffort: reasoningEffort, phase: phase)
                 for try await event in upstream {
                     receivedEvent = true
                     try Task.checkCancellation()
@@ -190,6 +192,17 @@ public final class NoctisLLMClient: ToolCallSurfacingClient, ContentOnlyTerminat
 }
 
 extension NoctisLLMClient {
+    private static func webPhase(_ messages: [ChatMessage]) -> MLXWebGenerationPhase {
+        for message in messages.reversed() {
+            switch message {
+            case .user, .userMultimodal: return .ordinary
+            case .tool(_, let name, _) where name == WebSearchTool.name || name == WebOpenTool.name: return .research
+            default: continue
+            }
+        }
+        return .ordinary
+    }
+
     static func lastUserPrompt(_ messages: [ChatMessage]) -> String {
         for message in messages.reversed() {
             switch message {

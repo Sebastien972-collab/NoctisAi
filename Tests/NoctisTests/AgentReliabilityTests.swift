@@ -15,6 +15,7 @@ enum ScriptStep: Sendable {
     case rejected
     case pause
     case contextLimit
+    case responseLimit
 }
 
 final class ScriptProbe: Sendable {
@@ -22,6 +23,8 @@ final class ScriptProbe: Sendable {
         var scripts: [[ScriptStep]]
         var histories: [[String]] = []
         var reasoningEfforts: [ReasoningEffort] = []
+        var toolCounts: [Int] = []
+        var instructions: [String] = []
         var active = 0
         var maxActive = 0
     }
@@ -47,6 +50,8 @@ final class ScriptSession: StructuredModelSession {
         let roles = messages.map { $0.role.rawValue }
         let steps = probe.state.withLock { state in
             state.histories.append(roles)
+            state.toolCounts.append(tools.count)
+            state.instructions.append(instructions)
             return state.scripts.isEmpty ? [] : state.scripts.removeFirst()
         }
         let probe = probe
@@ -71,6 +76,7 @@ final class ScriptSession: StructuredModelSession {
                                                                  rawText: "SECRET_REJECTED_PAYLOAD")))
                         case .pause: try await Task.sleep(for: .seconds(30))
                         case .contextLimit: throw MLXModelServiceError.contextLimit
+                        case .responseLimit: throw MLXModelServiceError.responseLimit
                         }
                     }
                     output.finish()
@@ -314,22 +320,24 @@ extension AgentReliabilityTests {
         #expect(fixture.agent.recoveryHistory == history)
     }
 
-    @Test func emptySearchStopsBeforeAnyRetryAndKeepsAValidHistory() async throws {
+    @Test func failedSearchAllowsOneDifferentQueryAndFinishesWithValidHistory() async throws {
         let fixture = try await ReliabilityFixture([
             [.call("web_search", "find00001", ["query": .string("Swift")])],
-            [.call("web_search", "find00002", ["query": .string("retry")])]
+            [.call("web_search", "find00002", ["query": .string("documentation Swift")])],
+            [.text("Suite")]
         ], workspaceEnabled: false)
         defer { fixture.cleanup() }
-        await #expect(throws: MLXModelServiceError.noSearchResults) { _ = try await fixture.run("Recherche Swift") }
-        #expect(fixture.probe.state.withLock { $0.histories.count } == 1)
+        let events = try await fixture.run("Recherche Swift")
+        #expect(events.filter { if case .toolCallCompleted = $0.kind { true } else { false } }.count == 2)
+        #expect(FoundationModelsWebFixture.text(in: events) == WebResearchProgress().answer(""))
         let history = try #require(fixture.agent.recoveryHistory)
-        #expect(history.last == .assistant(AssistantMessage(
-            content: MLXModelServiceError.noSearchResults.localizedDescription)))
-        _ = try NoctisLLMClient.messages(history + [.user("Suite")])
+        try history.validateForAgentHistory()
+        let next = try await fixture.run("Suite", history: history)
+        #expect(FoundationModelsWebFixture.text(in: next) == "Suite")
     }
 
     @Test func nativeAndAgentAPIsShareOneGenerationLease() async throws {
-        let probe = ScriptProbe([[.text("Début"), .pause]])
+        let probe = ScriptProbe([[.text("Début"), .pause], [.text("Suite")]])
         let service = MLXModelService(sessionFactory: { _ in ScriptSession(probe) })
         try await service.load()
         let agent = try await service.makeNoctisCLIAgent()

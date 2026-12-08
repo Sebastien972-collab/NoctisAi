@@ -85,7 +85,8 @@ actor FoundationModelsWebFixtureSearch: WebSearchService {
             guard let url = URL(string: "https://www.swift.org/source-\(queries.count)") else {
                 throw WebPageError.invalidURL
             }
-            return [SearchResult(title: "SOURCE_\(queries.count)", url: url, content: "Verified fixture excerpt")]
+            return [SearchResult(title: "SOURCE_\(queries.count)", url: url, content: "Verified fixture excerpt IA",
+                                 publishedDate: WebEvidenceMetadata.retrievedAt(Date()))]
         }
     }
 }

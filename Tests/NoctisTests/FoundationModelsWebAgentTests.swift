@@ -80,7 +80,7 @@ struct FoundationModelsWebAgentTests {
         #expect(results.first?.isError == true)
         #expect(fixture.client.requests.count == 2)
         #expect(fixture.client.requests.last?.proposedToolCall == nil)
-        #expect(FoundationModelsWebFixture.text(in: events).contains("Échec de l’outil"))
+        #expect(FoundationModelsWebFixture.text(in: events) == WebResearchProgress().answer(""))
         let history = try #require(fixture.agent.recoveryHistory)
         #expect(FoundationModelsWebFixture.results(in: history).count == 1)
         try history.validateForAgentHistory()

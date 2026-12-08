@@ -167,10 +167,13 @@ struct PinnedHTTPClient: Sendable {
                 channel.writeAndFlush(HTTPClientRequestPart.end(nil)).whenFailure { _ in
                     operation.finish(.failure(WebPageError.transportFailure))
                 }
+            } catch ChannelError.connectTimeout(_) {
+                // NIO's TCP timer can win the race with our request deadline.
+                operation.finish(.failure(WebPageError.timedOut))
+            } catch is CancellationError {
+                operation.finish(.failure(CancellationError()))
             } catch {
-                let failure: any Error = error is CancellationError
-                    ? CancellationError() : WebPageError.transportFailure
-                operation.finish(.failure(failure))
+                operation.finish(.failure(error as? WebPageError ?? .transportFailure))
             }
         }
     }

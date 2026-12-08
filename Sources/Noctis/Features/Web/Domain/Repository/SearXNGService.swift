@@ -22,9 +22,14 @@ struct SearXNGService: WebSearchService {
     }
 
     func search(query: String, timeRange: WebSearchTimeRange?) async throws -> [SearchResult] {
+        try await search(query: query, timeRange: timeRange, category: .general)
+    }
+
+    func search(query: String, timeRange: WebSearchTimeRange?,
+                category: WebSearchCategory) async throws -> [SearchResult] {
         try Task.checkCancellation()
         try Self.validate(query: query)
-        return try await request(query: query, timeRange: timeRange)
+        return try await request(query: query, timeRange: timeRange, category: category)
     }
 
     static func validate(query: String) throws {
@@ -35,7 +40,8 @@ struct SearXNGService: WebSearchService {
         }
     }
 
-    private func request(query: String, timeRange: WebSearchTimeRange?) async throws -> [SearchResult] {
+    private func request(query: String, timeRange: WebSearchTimeRange?,
+                         category: WebSearchCategory) async throws -> [SearchResult] {
         // The model never controls this endpoint. Only canonical IPv4 loopback is
         // accepted, so this internal exception needs no DNS and cannot migrate hosts.
         guard let baseURL, let base = URLComponents(url: baseURL, resolvingAgainstBaseURL: false),
@@ -48,6 +54,9 @@ struct SearXNGService: WebSearchService {
         var components = base
         components.path = "/search"
         components.queryItems = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "format", value: "json")]
+        if category == .news {
+            components.queryItems?.append(URLQueryItem(name: "categories", value: category.rawValue))
+        }
         if let timeRange {
             components.queryItems?.append(URLQueryItem(name: "time_range", value: timeRange.rawValue))
         }

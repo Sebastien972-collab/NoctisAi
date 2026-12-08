@@ -5,13 +5,16 @@ import os
 import MLXLMCommon
 
 /// Created and used exclusively by the worker task; intentionally not Sendable.
-protocol ModelSession: AnyObject {
+protocol ModelSessionLifecycle: AnyObject {
+    func synchronize() async
+    func reset(history: [AIChatMessage]) async throws
+}
+
+protocol ModelSession: ModelSessionLifecycle {
     func streamResponse(to prompt: String) -> AsyncThrowingStream<String, Error>
     func streamResponseEvents(to prompt: String) -> AsyncThrowingStream<AIResponseEvent, Error>
     func streamResponseEvents(to prompt: String, reasoningEffort: ReasoningEffort)
     -> AsyncThrowingStream<AIResponseEvent, Error>
-    func synchronize() async
-    func reset(history: [AIChatMessage]) async throws
 }
 
 extension ModelSession {
@@ -25,7 +28,7 @@ extension ModelSession {
     }
 }
 
-protocol StructuredModelSession: ModelSession {
+protocol StructuredModelSession: ModelSessionLifecycle {
     var profile: MLXModelProfile { get }
 
     func streamDetails(
@@ -38,9 +41,21 @@ protocol StructuredModelSession: ModelSession {
         messages: [MLXLMCommon.Chat.Message], tools: [ToolSpec], instructions: String,
         reasoningEffort: ReasoningEffort
     ) -> AsyncThrowingStream<Generation, Error>
+
+    func streamDetails(
+        messages: [MLXLMCommon.Chat.Message], tools: [ToolSpec], instructions: String,
+        reasoningEffort: ReasoningEffort, phase: MLXWebGenerationPhase
+    ) -> AsyncThrowingStream<Generation, Error>
 }
 
 extension StructuredModelSession {
+    func streamDetails(
+        messages: [MLXLMCommon.Chat.Message], tools: [ToolSpec], instructions: String,
+        reasoningEffort: ReasoningEffort, phase: MLXWebGenerationPhase
+    ) -> AsyncThrowingStream<Generation, Error> {
+        streamDetails(messages: messages, tools: tools, instructions: instructions, reasoningEffort: reasoningEffort)
+    }
+
     func streamDetails(
         messages: [MLXLMCommon.Chat.Message], tools: [ToolSpec], instructions: String,
         reasoningEffort: ReasoningEffort
@@ -83,7 +98,9 @@ final class GenerationCancellation: Sendable {
 
 /// Sendable commands cross this boundary, never the mutable session reference.
 final class ModelSessionWorker: Sendable {
-    typealias Factory = @Sendable (@escaping @Sendable (AIModelLoadPhase) -> Void) async throws -> any ModelSession
+    typealias Factory = @Sendable (
+        @escaping @Sendable (AIModelLoadPhase) -> Void
+    ) async throws -> any ModelSessionLifecycle
 
     private struct Request: Sendable {
         let prompt: String
@@ -98,8 +115,10 @@ final class ModelSessionWorker: Sendable {
         let tools: [ToolSpec]
         let instructions: String
         let reasoningEffort: ReasoningEffort
+        let phase: MLXWebGenerationPhase
         init(messages: [MLXLMCommon.Chat.Message], tools: [ToolSpec], instructions: String,
-             reasoningEffort: ReasoningEffort) {
+             reasoningEffort: ReasoningEffort, phase: MLXWebGenerationPhase) {
+            self.phase = phase
             self.messages = messages
             self.tools = tools
             self.instructions = instructions
@@ -123,8 +142,11 @@ final class ModelSessionWorker: Sendable {
 
     private let requests: AsyncStream<Command>.Continuation
 
-    private init(requests: AsyncStream<Command>.Continuation) {
+    let supportsStructuredGeneration: Bool
+
+    private init(requests: AsyncStream<Command>.Continuation, supportsStructuredGeneration: Bool) {
         self.requests = requests
+        self.supportsStructuredGeneration = supportsStructuredGeneration
     }
 
     deinit { requests.finish() }
@@ -140,7 +162,9 @@ final class ModelSessionWorker: Sendable {
             Task {
                 do {
                     let session = try await factory(progress)
-                    ready.resume(returning: ModelSessionWorker(requests: requests))
+                    ready.resume(returning: ModelSessionWorker(
+                        requests: requests, supportsStructuredGeneration: session is any StructuredModelSession
+                    ))
                     for await command in stream {
                         await execute(command, session: session)
                     }
@@ -152,7 +176,7 @@ final class ModelSessionWorker: Sendable {
         }
     }
 
-    private static func execute(_ command: Command, session: any ModelSession) async {
+    private static func execute(_ command: Command, session: any ModelSessionLifecycle) async {
         switch command {
         case .synchronize(let completion):
             await session.synchronize()
@@ -169,7 +193,7 @@ final class ModelSessionWorker: Sendable {
         }
     }
 
-    private static func structured(_ request: StructuredRequest, session: any ModelSession) async {
+    private static func structured(_ request: StructuredRequest, session: any ModelSessionLifecycle) async {
         if request.cancellation.isCancelled {
             request.completion.resume(throwing: CancellationError())
             return
@@ -180,7 +204,8 @@ final class ModelSessionWorker: Sendable {
         }
         let upstream = session.streamDetails(
             messages: request.input.messages, tools: request.input.tools,
-            instructions: request.input.instructions, reasoningEffort: request.input.reasoningEffort
+            instructions: request.input.instructions, reasoningEffort: request.input.reasoningEffort,
+            phase: request.input.phase
         )
         let profile = session.profile
         let reader = Task {
@@ -204,9 +229,13 @@ final class ModelSessionWorker: Sendable {
         }
     }
 
-    private static func generate(_ request: Request, session: any ModelSession) async {
+    private static func generate(_ request: Request, session: any ModelSessionLifecycle) async {
         if request.cancellation.isCancelled {
             request.completion.resume(throwing: CancellationError())
+            return
+        }
+        guard let session = session as? any ModelSession else {
+            request.completion.resume(throwing: MLXModelServiceError.modelNotLoaded)
             return
         }
         let upstream = session.streamResponseEvents(to: request.prompt, reasoningEffort: request.reasoningEffort)
@@ -267,12 +296,12 @@ final class ModelSessionWorker: Sendable {
         messages: [MLXLMCommon.Chat.Message],
         tools: [ToolSpec],
         instructions: String,
-        reasoningEffort: ReasoningEffort = .fast
+        reasoningEffort: ReasoningEffort = .fast, phase: MLXWebGenerationPhase = .ordinary
     ) -> AsyncThrowingStream<Generation, Error> {
         let (stream, output) = AsyncThrowingStream<Generation, Error>.makeStream()
         let cancellation = GenerationCancellation()
         let input = StructuredInput(messages: messages, tools: tools, instructions: instructions,
-                                    reasoningEffort: reasoningEffort)
+                                    reasoningEffort: reasoningEffort, phase: phase)
         Task {
             do {
                 try await withCheckedThrowingContinuation { completion in

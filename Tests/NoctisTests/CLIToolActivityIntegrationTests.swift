@@ -109,7 +109,9 @@ private struct CLIActivitySearch: WebSearchService {
 
 private struct CLIActivityPages: WebPageService {
     func open(url: URL) async throws -> WebPage {
-        if url.host == "developer.apple.com" { throw NSError(domain: "SECRET_ERROR", code: 1) }
+        if url.host == "developer.apple.com" {
+            throw URLError(.cannotConnectToHost, userInfo: [NSLocalizedDescriptionKey: "SECRET_ERROR"])
+        }
         return WebPage(url: url.absoluteString, title: "SECRET_TITLE", content: "SECRET_PAGE_CONTENT",
                        isTruncated: true)
     }

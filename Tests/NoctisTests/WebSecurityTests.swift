@@ -144,15 +144,12 @@ struct WebSecurityTests {
     }
 
     @Test func dispatcherSanitizesErrors() async throws {
-        let dispatcher = WebToolDispatcher(searchService: FailingSearch(), pasgeService: PageTrap())
-        do {
-            _ = try await dispatcher.execute(call("web_search", ["query": "Swift"]))
-            Issue.record("Expected failure")
-        } catch {
-            #expect(error as? WebPageError == .transportFailure)
-            #expect(!error.localizedDescription.contains("TOP_SECRET"))
-            #expect(!String(describing: error).contains("127.0.0.1"))
-        }
+        let dispatcher = NoctisToolDispatcher(registry: NoctisToolRegistry(),
+            web: WebToolDispatcher(searchService: FailingSearch(), pasgeService: PageTrap()))
+        let failure = try await dispatcher.execute(call("web_search", ["query": "Swift"]))
+        #expect(WebToolOutcome.code(in: failure) == .timeout)
+        #expect(!failure.contains("TOP_SECRET"))
+        #expect(!failure.contains("127.0.0.1"))
     }
 
     #if os(macOS)
@@ -192,7 +189,7 @@ private struct SearchStub: WebSearchService {
 
 private struct FailingSearch: WebSearchService {
     func search(query: String) async throws -> [SearchResult] {
-        throw NSError(domain: "TOP_SECRET http://127.0.0.1", code: 1)
+        throw URLError(.timedOut, userInfo: [NSLocalizedDescriptionKey: "TOP_SECRET http://127.0.0.1"])
     }
 }
 

@@ -83,8 +83,12 @@ public final class FoundationModelsLLMClient: ToolCallSurfacingClient, ContentOn
                 lease = try beginRun()
             }
             try Task.checkCancellation()
+            var prompt = instructions?() ?? systemPrompt
+            if requestContext?.isFinalWebSynthesis == true {
+                prompt += "\n\n" + WebResearchProgress.synthesisInstruction
+            }
             let request = try FoundationModelsBridge.prepare(
-                messages: messages, tools: tools, context: requestContext, instructions: instructions?() ?? systemPrompt
+                messages: messages, tools: tools, context: requestContext, instructions: prompt
             )
             if responseFormat != nil, !request.selection.tools.isEmpty {
                 throw FoundationModelsBridge.unsupported("response formats combined with tools")
