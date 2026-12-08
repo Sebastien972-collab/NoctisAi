@@ -84,7 +84,9 @@ public final class FoundationModelsLLMClient: ToolCallSurfacingClient, ContentOn
             }
             try Task.checkCancellation()
             var prompt = instructions?() ?? systemPrompt
-            if requestContext?.isFinalWebSynthesis == true { prompt += "\n\n" + WebResearchProgress.synthesisInstruction }
+            if requestContext?.isFinalWebSynthesis == true {
+                prompt += "\n\n" + WebResearchProgress.synthesisInstruction
+            }
             let request = try FoundationModelsBridge.prepare(
                 messages: messages, tools: tools, context: requestContext, instructions: prompt
             )

@@ -233,27 +233,9 @@ extension Agent {
             eventFactory: factory,
             continuation: continuation
         )
-        var processor = iterationContext.processor
-        processor.policy.buffersContent = state.webResearch?.attempted == true
-        let iteration: StreamIteration
-        do {
-            if let proposal = try initialNewsSearch(state: state, context: iterationContext) {
-                iteration = proposal
-            } else {
-                iteration = try await generateStreamingResponse(
-                    processor: processor, messages: &state.messages, totalUsage: &totalUsage, compactor: &compactor,
-                    historyWasRewrittenLocally: &state.historyWasRewrittenLocally,
-                    continuation: continuation, options: iterationContext.options
-                )
-            }
-        } catch where state.webResearch?.attempted == true && WebResearchProgress.canFinishAfter(error) {
-            try await finishWebResearch(state: &state, usage: &totalUsage, context: iterationContext)
-            return true
-        }
-        if processor.policy.buffersContent && iteration.toolCalls.isEmpty {
-            try finishWebAnswer(iteration.effectiveContent, state: &state, usage: totalUsage, context: iterationContext)
-            return true
-        }
+        guard let iteration = try await nextIteration(
+            state: &state, totalUsage: &totalUsage, compactor: &compactor, context: iterationContext
+        ) else { return true }
         state.messages.append(.assistant(iteration.toAssistantMessage()))
         yieldIterationCompleted(
             iteration: iteration, iterationNumber: iterationNumber,
@@ -279,6 +261,34 @@ extension Agent {
         }
         lastTotalTokens = iteration.usage?.total
         return false
+    }
+
+    /// Returns nil once the host has emitted a terminal Web answer.
+    private func nextIteration(state: inout AgentLoopState, totalUsage: inout TokenUsageTotals,
+                               compactor: inout ContextCompactor,
+                               context: StreamIterationContext) async throws -> StreamIteration? {
+        var processor = context.processor
+        processor.policy.buffersContent = state.webResearch?.attempted == true
+        let iteration: StreamIteration
+        do {
+            if let proposal = try initialNewsSearch(state: state, context: context) {
+                iteration = proposal
+            } else {
+                iteration = try await generateStreamingResponse(
+                    processor: processor, messages: &state.messages, totalUsage: &totalUsage, compactor: &compactor,
+                    historyWasRewrittenLocally: &state.historyWasRewrittenLocally,
+                    continuation: context.continuation, options: context.options
+                )
+            }
+        } catch where state.webResearch?.attempted == true && WebResearchProgress.canFinishAfter(error) {
+            try await finishWebResearch(state: &state, usage: &totalUsage, context: context)
+            return nil
+        }
+        if processor.policy.buffersContent && iteration.toolCalls.isEmpty {
+            try finishWebAnswer(iteration.effectiveContent, state: &state, usage: totalUsage, context: context)
+            return nil
+        }
+        return iteration
     }
 
     func indexedToolCalls(from toolCalls: [ToolCall]) -> [IndexedToolCall] {

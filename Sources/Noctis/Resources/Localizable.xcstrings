@@ -482,6 +482,27 @@
           }
         }
       }
+    },
+    "web.synthesis.incomplete" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "J’ai obtenu des sources, mais je n’ai pas pu en tirer une synthèse fiable." } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "I found sources, but could not produce a reliable summary." } }
+      }
+    },
+    "web.synthesis.no_evidence" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Je n’ai obtenu aucune source vérifiable. Je ne peux pas confirmer les informations demandées." } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "I could not find a verifiable source for this request, so I cannot confirm the information." } }
+      }
+    },
+    "web.synthesis.timed_out" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Une consultation Web a dépassé le délai prévu. Je n’ai obtenu aucune source vérifiable." } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "A Web request timed out. I could not verify a source for this request." } }
+      }
     }
   },
   "version" : "1.3"

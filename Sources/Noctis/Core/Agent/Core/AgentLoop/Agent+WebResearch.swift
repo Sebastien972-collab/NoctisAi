@@ -12,6 +12,7 @@ struct WebResearchProgress {
     private(set) var hasEvidence = false
     private var consecutiveFailures = 0
     private var limitReached = false
+    private var timedOut = false
 
     mutating func observe(_ results: [IndexedToolResult]) {
         for entry in results where entry.call.name == WebSearchTool.name || entry.call.name == WebOpenTool.name {
@@ -25,6 +26,7 @@ struct WebResearchProgress {
             }
             switch WebToolOutcome.code(in: content) {
             case .repeatedCall, .searchLimit: limitReached = true
+            case .timeout: timedOut = true
             default: break
             }
         }
@@ -41,9 +43,14 @@ struct WebResearchProgress {
     }
 
     func answer(_ candidate: String) -> String {
+        if !hasEvidence && timedOut {
+            return String(localized: "web.synthesis.timed_out", defaultValue:
+                "Une consultation Web a dépassé le délai prévu. Je n’ai obtenu aucune source vérifiable.",
+                bundle: .module)
+        }
         if !hasEvidence {
             return String(localized: "web.synthesis.no_evidence", defaultValue:
-                "Je n’ai trouvé aucune source vérifiable pour cette demande. Je ne peux pas confirmer ces informations.",
+                "Je n’ai obtenu aucune source vérifiable. Je ne peux pas confirmer les informations demandées.",
                 bundle: .module)
         }
         let text = candidate.trimmingCharacters(in: .whitespacesAndNewlines)

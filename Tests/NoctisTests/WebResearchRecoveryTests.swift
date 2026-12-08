@@ -95,4 +95,16 @@ struct WebResearchRecoveryTests {
         let history = try #require(fixture.agent.recoveryHistory)
         try history.validateForAgentHistory()
     }
+
+    @Test func timeoutWithoutEvidenceFinishesWithASpecificLimitation() async throws {
+        let fixture = try await ReliabilityFixture([
+            [.call("web_open", "page00001", ["url": .string("https://www.swift.org/news")])],
+            [.text("BROUILLON")]
+        ], workspaceEnabled: false, pageService: UnavailablePage())
+        defer { fixture.cleanup() }
+        let events = try await fixture.run("Lis https://www.swift.org/news")
+        let answer = FoundationModelsWebFixture.text(in: events)
+        #expect(!answer.isEmpty && answer != WebResearchProgress().answer("") && !answer.contains("BROUILLON"))
+        #expect(events.contains { if case .finished(_, _, .completed, _) = $0.kind { true } else { false } })
+    }
 }
