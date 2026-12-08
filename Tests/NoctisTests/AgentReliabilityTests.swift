@@ -24,6 +24,7 @@ final class ScriptProbe: Sendable {
         var histories: [[String]] = []
         var reasoningEfforts: [ReasoningEffort] = []
         var toolCounts: [Int] = []
+        var instructions: [String] = []
         var active = 0
         var maxActive = 0
     }
@@ -50,6 +51,7 @@ final class ScriptSession: StructuredModelSession {
         let steps = probe.state.withLock { state in
             state.histories.append(roles)
             state.toolCounts.append(tools.count)
+            state.instructions.append(instructions)
             return state.scripts.isEmpty ? [] : state.scripts.removeFirst()
         }
         let probe = probe

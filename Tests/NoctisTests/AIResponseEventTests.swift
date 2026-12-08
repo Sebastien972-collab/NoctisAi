@@ -97,6 +97,24 @@ struct AIResponseEventTests {
         #expect(probe.state.withLock { $0.histories.last } == ["user"])
     }
 
+    @Test func appChatResetAppliesOnlyCurrentHostInstructions() async throws {
+        let probe = ScriptProbe([[.text("OK")], [.text("OK")]])
+        let service = MLXModelService(sessionFactory: { _ in ScriptSession(probe) })
+        try await service.load()
+        try await service.resetConversation(history: [
+            AIChatMessage(role: .system, content: "HOST_A"),
+            AIChatMessage(role: .user, content: "USER_ONLY"),
+            AIChatMessage(role: .assistant, content: "Bonjour")
+        ])
+        try await service.withResponse(prompt: "Salut") { stream in for try await _ in stream {} }
+        try await service.resetConversation(history: [AIChatMessage(role: .system, content: "HOST_B")])
+        try await service.withResponse(prompt: "Salut") { stream in for try await _ in stream {} }
+        let instructions = probe.state.withLock { $0.instructions }
+        try #require(instructions.count == 2)
+        #expect(instructions[0].contains("HOST_A") && !instructions[0].contains("USER_ONLY"))
+        #expect(instructions[1].contains("HOST_B") && !instructions[1].contains("HOST_A"))
+    }
+
     @Test func cancellingTheAppRequestJoinsTheToolAndReleasesTheNextTurn() async throws {
         let search = FoundationModelsWebFixtureSearch(.suspends)
         let probe = ScriptProbe([[.call("web_search", "search001", ["query": .string("Swift")])], [.text("Suite")]])

@@ -98,7 +98,9 @@ final class GenerationCancellation: Sendable {
 
 /// Sendable commands cross this boundary, never the mutable session reference.
 final class ModelSessionWorker: Sendable {
-    typealias Factory = @Sendable (@escaping @Sendable (AIModelLoadPhase) -> Void) async throws -> any ModelSessionLifecycle
+    typealias Factory = @Sendable (
+        @escaping @Sendable (AIModelLoadPhase) -> Void
+    ) async throws -> any ModelSessionLifecycle
 
     private struct Request: Sendable {
         let prompt: String
@@ -202,7 +204,8 @@ final class ModelSessionWorker: Sendable {
         }
         let upstream = session.streamDetails(
             messages: request.input.messages, tools: request.input.tools,
-            instructions: request.input.instructions, reasoningEffort: request.input.reasoningEffort, phase: request.input.phase
+            instructions: request.input.instructions, reasoningEffort: request.input.reasoningEffort,
+            phase: request.input.phase
         )
         let profile = session.profile
         let reader = Task {

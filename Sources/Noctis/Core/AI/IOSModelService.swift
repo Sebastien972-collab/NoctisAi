@@ -278,8 +278,10 @@ extension IOSModelService {
     ) async {
         // The reader drains committed events after cancellation, preserving completed tool results.
         let reader = Task {
-            let events = agent.stream(prompt: input.prompt, history: input.history, reasoningEffort: input.reasoningEffort)
-            return await IOSConversationTranscript.collect(events, prompt: input.prompt, history: input.history, output: output)
+            let events = agent.stream(prompt: input.prompt, history: input.history,
+                                      reasoningEffort: input.reasoningEffort)
+            return await IOSConversationTranscript.collect(events, prompt: input.prompt,
+                                                           history: input.history, output: output)
         }
         let (transcript, failure) = await withTaskCancellationHandler {
             await reader.value

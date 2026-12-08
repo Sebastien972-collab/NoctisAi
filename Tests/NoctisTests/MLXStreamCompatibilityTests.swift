@@ -189,8 +189,10 @@ struct MLXStreamCompatibilityTests {
     @Test(arguments: [MLXModelProfile.bonsai, .gptOSS, .standard])
     func webResearchCannotConsumeTheFinalSynthesisAllowance(_ profile: MLXModelProfile) throws {
         for effort in [ReasoningEffort.fast, .balanced, .deep] {
-            let research = try #require(MLXWebGenerationPhase.research.parameters(profile: profile, effort: effort).maxTokens)
-            let final = try #require(MLXWebGenerationPhase.synthesis.parameters(profile: profile, effort: effort).maxTokens)
+            let researchParameters = MLXWebGenerationPhase.research.parameters(profile: profile, effort: effort)
+            let finalParameters = MLXWebGenerationPhase.synthesis.parameters(profile: profile, effort: effort)
+            let research = try #require(researchParameters.maxTokens)
+            let final = try #require(finalParameters.maxTokens)
             #expect(final == 1_024)
             #expect(research + final == profile.maximumOutputTokens(for: effort))
         }
