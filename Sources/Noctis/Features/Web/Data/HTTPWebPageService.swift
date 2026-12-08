@@ -38,19 +38,23 @@ struct HTTPWebPageService: WebPageService {
         guard !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw WebPageError.noContent
         }
-        let document = try boundedDocument(html: html, url: url)
-        let reader = Readability(document: document, options: ReadabilityOptions(
-            maxElemsToParse: 20_000,
-            serializer: { _ in "" },
-            extensions: [.imageCarouselRecovery, .publisherChromeCleanup]
-        ))
         do {
+            let document = try boundedDocument(html: html, url: url)
+            let reader = Readability(document: document, options: ReadabilityOptions(
+                maxElemsToParse: 20_000,
+                serializer: { _ in "" },
+                extensions: [.imageCarouselRecovery, .publisherChromeCleanup]
+            ))
             guard let article = try reader.parse() else { throw WebPageError.noContent }
             return try page(from: article, url: url)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
+        } catch is Exception {
+            // SwiftSoup can reject external markup while building the DOM or reading the article.
+            try Task.checkCancellation()
             throw WebPageError.noContent
+        } catch let error as NSError where error.domain == "Readability" && error.code == 1 {
+            // SwiftReadability reports its configured element limit through this error.
+            try Task.checkCancellation()
+            throw WebPageError.responseTooLarge
         }
     }
 
