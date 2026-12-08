@@ -56,27 +56,31 @@ enum WebToolOutcome {
             if urlError.code == .cancelled { throw CancellationError() }
             return failure(urlError.code == .timedOut ? .timeout : .unavailable)
         }
-        if let error = error as? WebSearchServiceFailure {
-            switch error {
-            case .unavailable: return failure(.unavailable)
-            case .invalidResponse: return failure(.invalidResponse)
-            case .timedOut: return failure(.timeout)
-            }
-        }
+        if let error = error as? WebSearchServiceFailure { return failure(code(for: error)) }
         if let error = error as? WebPageError { return failure(code(for: error)) }
-        if let toolError = error as? WebToolError {
-            switch toolError {
-            case .pageNotAuthorized: return failure(.accessDenied)
-            case .invalidArguments: return failure(.invalidArguments)
-            case .unsupportedTool: throw toolError
-            }
-        }
+        if let error = error as? WebToolError { return failure(try code(for: error)) }
         #if os(macOS)
         if let error = error as? EmbeddedSearXNGError {
             return failure(error == .startupTimedOut ? .timeout : .unavailable)
         }
         #endif
         throw error
+    }
+
+    private static func code(for error: WebSearchServiceFailure) -> Code {
+        switch error {
+        case .unavailable: .unavailable
+        case .invalidResponse: .invalidResponse
+        case .timedOut: .timeout
+        }
+    }
+
+    private static func code(for error: WebToolError) throws -> Code {
+        switch error {
+        case .pageNotAuthorized: .accessDenied
+        case .invalidArguments: .invalidArguments
+        case .unsupportedTool: throw error
+        }
     }
 
     private static func code(for error: WebPageError) -> Code {

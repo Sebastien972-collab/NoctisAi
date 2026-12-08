@@ -246,69 +246,6 @@ public actor MLXModelService: AIModelService, WorkspaceAuthorizing {
         await response.task.value
     }
 
-    private func startGeneration(prompt: String, reasoningEffort: ReasoningEffort = .fast) throws -> MLXResponse {
-        try Task.checkCancellation()
-        guard let worker else { throw MLXModelServiceError.modelNotLoaded }
-        guard generation == nil, !isResetting, !isAgentGenerating else {
-            throw MLXModelServiceError.generationInProgress
-        }
-
-        if worker.supportsStructuredGeneration {
-            return try startAgentResponse(prompt: prompt, reasoningEffort: reasoningEffort)
-        }
-
-        let lease = try generationAccess.acquire()
-        let (stream, output) = AsyncThrowingStream<AIResponseEvent, Error>.makeStream()
-        let cancellation = GenerationCancellation()
-        cancelActiveResponse = cancellation.cancel
-        output.onTermination = { termination in
-            if case .cancelled = termination { cancellation.cancel() }
-        }
-        let task = Task {
-            var failure: (any Error)?
-            do {
-                try await worker.generate(
-                    prompt: prompt, output: output, cancellation: cancellation, reasoningEffort: reasoningEffort
-                )
-            } catch {
-                failure = error
-            }
-            self.generationAccess.release(lease)
-            self.generation = nil
-            self.cancelActiveResponse = nil
-            output.finish(throwing: failure)
-        }
-        generation = task
-        return MLXResponse(stream: stream, cancel: cancellation.cancel, task: task)
-    }
-
-    /// iOS and macOS chat share the CLI's tool routing, budgets and recovery transcript.
-    private func startAgentResponse(prompt: String, reasoningEffort: ReasoningEffort) throws -> MLXResponse {
-        let agent = try makeNoctisCLIAgent()
-        let history = conversationHistory
-        let events = try agent.startStream(prompt: prompt, history: history, reasoningEffort: reasoningEffort)
-        let (stream, output) = AsyncThrowingStream<AIResponseEvent, Error>.makeStream()
-        let task = Task {
-            let (transcript, error) = await IOSConversationTranscript.collect(
-                events, prompt: prompt, history: history, output: output
-            )
-            agent.endSession()
-            _ = await agent.settledHistory()
-            if !IOSConversationTranscript.preservesPriorHistory(error) {
-                conversationHistory = transcript.settled(error: error)
-            }
-            generation = nil
-            cancelActiveResponse = nil
-            output.finish(throwing: error)
-        }
-        cancelActiveResponse = agent.endSession
-        generation = task
-        output.onTermination = { termination in
-            if case .cancelled = termination { agent.endSession() }
-        }
-        return MLXResponse(stream: stream, cancel: agent.endSession, task: task)
-    }
-
     public func respond(
         messages: [AgentMessage], tools: [AgentToolSchema], limits: AgentLimits
     ) async throws -> AgentResponse {
@@ -359,6 +296,69 @@ extension MLXModelService {
 }
 
 private extension MLXModelService {
+    func startGeneration(prompt: String, reasoningEffort: ReasoningEffort = .fast) throws -> MLXResponse {
+        try Task.checkCancellation()
+        guard let worker else { throw MLXModelServiceError.modelNotLoaded }
+        guard generation == nil, !isResetting, !isAgentGenerating else {
+            throw MLXModelServiceError.generationInProgress
+        }
+
+        if worker.supportsStructuredGeneration {
+            return try startAgentResponse(prompt: prompt, reasoningEffort: reasoningEffort)
+        }
+
+        let lease = try generationAccess.acquire()
+        let (stream, output) = AsyncThrowingStream<AIResponseEvent, Error>.makeStream()
+        let cancellation = GenerationCancellation()
+        cancelActiveResponse = cancellation.cancel
+        output.onTermination = { termination in
+            if case .cancelled = termination { cancellation.cancel() }
+        }
+        let task = Task {
+            var failure: (any Error)?
+            do {
+                try await worker.generate(
+                    prompt: prompt, output: output, cancellation: cancellation, reasoningEffort: reasoningEffort
+                )
+            } catch {
+                failure = error
+            }
+            self.generationAccess.release(lease)
+            self.generation = nil
+            self.cancelActiveResponse = nil
+            output.finish(throwing: failure)
+        }
+        generation = task
+        return MLXResponse(stream: stream, cancel: cancellation.cancel, task: task)
+    }
+
+    /// iOS and macOS chat share the CLI's tool routing, budgets and recovery transcript.
+    func startAgentResponse(prompt: String, reasoningEffort: ReasoningEffort) throws -> MLXResponse {
+        let agent = try makeNoctisCLIAgent()
+        let history = conversationHistory
+        let events = try agent.startStream(prompt: prompt, history: history, reasoningEffort: reasoningEffort)
+        let (stream, output) = AsyncThrowingStream<AIResponseEvent, Error>.makeStream()
+        let task = Task {
+            let (transcript, error) = await IOSConversationTranscript.collect(
+                events, prompt: prompt, history: history, output: output
+            )
+            agent.endSession()
+            _ = await agent.settledHistory()
+            if !IOSConversationTranscript.preservesPriorHistory(error) {
+                conversationHistory = transcript.settled(error: error)
+            }
+            generation = nil
+            cancelActiveResponse = nil
+            output.finish(throwing: error)
+        }
+        cancelActiveResponse = agent.endSession
+        generation = task
+        output.onTermination = { termination in
+            if case .cancelled = termination { agent.endSession() }
+        }
+        return MLXResponse(stream: stream, cancel: agent.endSession, task: task)
+    }
+
     static func loadContext(
         modelID: String, progress: @escaping @Sendable (AIModelLoadPhase) -> Void
     ) async throws -> sending ModelContext {

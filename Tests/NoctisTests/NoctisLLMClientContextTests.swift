@@ -10,13 +10,13 @@ struct NoctisLLMClientContextTests {
         let search = ContextRecoverySearch()
         let pages = ContextRecoveryPages()
         let fixture = try await ReliabilityFixture([
-            [.call("web_search", "search001", ["query": .string("Swift aujourd'hui")])],
+            [.call("web_search", "search001", ["query": .string("documentation Swift")])],
             [.call("web_open", "page00001", ["url": .string(ContextRecoverySearch.url)])],
             [.contextLimit], [.text("Voici la synthèse avec sa source.")]
         ], workspaceEnabled: false, profile: .gptOSS, searchService: search, pageService: pages)
         defer { fixture.cleanup() }
 
-        let events = try await fixture.run("Les actualités Swift")
+        let events = try await fixture.run("Recherche la documentation Swift")
         #expect(await search.calls == 1)
         #expect(await pages.calls == 1)
         #expect(fixture.probe.state.withLock { $0.histories.count } == 4)
@@ -36,7 +36,7 @@ struct NoctisLLMClientContextTests {
         let pageEnvelope = try #require(JSONSerialization.jsonObject(with: Data(results[1].utf8)) as? [String: Any])
         #expect(pageEnvelope["url"] as? String == ContextRecoverySearch.url)
         #expect(pageEnvelope["content"] as? String == String(ContextRecoveryPages.excerpt.prefix(3_000)))
-        #expect(history.first == .user("Les actualités Swift"))
+        #expect(history.first == .user("Recherche la documentation Swift"))
         #expect(history.last == .assistant(AssistantMessage(content: "Voici la synthèse avec sa source.")))
     }
 
@@ -95,14 +95,16 @@ struct NoctisLLMClientContextTests {
         let search = ContextRecoverySearch()
         let fixture = try await ReliabilityFixture([
             [.call("web_search", "search001", ["query": .string("Swift")])],
-            [.contextLimit], [.text("Reprise"), .pause]
+            [.contextLimit], [.generation(.reasoning("Reprise")), .pause]
         ], workspaceEnabled: false, searchService: search)
         defer { fixture.cleanup() }
         let (signal, ready) = AsyncStream<Void>.makeStream()
         let task = Task {
             defer { ready.finish() }
             for try await event in fixture.agent.stream(prompt: "Recherche Swift") {
-                if case .delta = event.kind { ready.yield(()); ready.finish() }
+                // Web answer text is buffered until verification. A reasoning event
+                // signals that the retry is active, before the scripted suspension.
+                if case .reasoningDelta = event.kind { ready.yield(()); ready.finish() }
             }
             try Task.checkCancellation()
         }

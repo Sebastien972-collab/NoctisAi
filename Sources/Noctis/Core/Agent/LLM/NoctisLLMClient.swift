@@ -85,12 +85,8 @@ public final class NoctisLLMClient: ToolCallSurfacingClient, ContentOnlyTerminat
             acquired = true
             trace?.record(.generationStarted)
             try Task.checkCancellation()
-            let effort = (requestContext?.reasoningEffort ?? .fast).resolved(for: Self.lastUserPrompt(messages))
-            let phase: MLXWebGenerationPhase = requestContext?.isFinalWebSynthesis == true
-                ? .synthesis : Self.webPhase(messages)
             let state = try await generateWithContextRecovery(messages: messages, tools: tools,
-                                                              output: output, trace: trace, reasoningEffort: effort,
-                                                              phase: phase)
+                                                              output: output, trace: trace, context: requestContext)
             try Task.checkCancellation()
             guard state.hasContent || state.nextCallIndex > 0 else { throw MLXModelServiceError.emptyResponse }
             trace?.record(.generationCompleted)
@@ -110,8 +106,10 @@ public final class NoctisLLMClient: ToolCallSurfacingClient, ContentOnlyTerminat
     private func generateWithContextRecovery(
         messages: [ChatMessage], tools: [ToolDefinition],
         output: AsyncThrowingStream<StreamDelta, Error>.Continuation, trace: AgentTraceScope?,
-        reasoningEffort: ReasoningEffort, phase: MLXWebGenerationPhase
+        context: RequestContext?
     ) async throws -> GenerationState {
+        let reasoningEffort = (context?.reasoningEffort ?? .fast).resolved(for: Self.lastUserPrompt(messages))
+        let phase: MLXWebGenerationPhase = context?.isFinalWebSynthesis == true ? .synthesis : Self.webPhase(messages)
         let identifiers = Set(messages.flatMap { message -> [String] in
             if case .assistant(let assistant) = message { return assistant.toolCalls.map(\.id) }
             return []

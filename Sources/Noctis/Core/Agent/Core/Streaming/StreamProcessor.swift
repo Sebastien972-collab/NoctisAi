@@ -130,9 +130,7 @@ private struct StreamAccumulation {
         switch delta {
         case let .content(text):
             content += text
-            if !policy.buffersContent {
-                yield(.delta(text), continuation: continuation, eventObserver: eventObserver)
-            }
+            yield(.delta(text), continuation: continuation, eventObserver: eventObserver, when: !policy.buffersContent)
         case let .reasoning(text):
             reasoning += text
             yield(.reasoningDelta(text), continuation: continuation, eventObserver: eventObserver)
@@ -251,8 +249,10 @@ private struct StreamAccumulation {
     private mutating func yield(
         _ kind: StreamEvent.Kind,
         continuation: AsyncThrowingStream<StreamEvent, Error>.Continuation,
-        eventObserver: (@Sendable (StreamEvent) -> Void)?
+        eventObserver: (@Sendable (StreamEvent) -> Void)?,
+        when shouldEmit: Bool = true
     ) {
+        guard shouldEmit else { return }
         yieldedEvent = true
         eventsObserved += 1
         let event = eventFactory.make(kind)

@@ -164,6 +164,10 @@ public actor EmbeddedSearXNGService: WebSearchService {
         let secret = UUID().uuidString + UUID().uuidString
         let settings = """
         use_default_settings: true
+        engines:
+          - name: readerfunded
+            inactive: false
+            categories: [news]
         general:
           debug: false
           enable_metrics: false
