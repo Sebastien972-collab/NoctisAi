@@ -12,7 +12,7 @@ struct ExternalResults: Encodable {
     let instructions: String
     let results: [ExternalResult]
     let resultCount: Int
-    let status = "retrieved"
+    let status: String
     let evidenceType = "search_snippet"
     var query: String?
     var retrievedAt: String?
@@ -25,5 +25,6 @@ struct ExternalResults: Encodable {
         self.instructions = instructions
         self.results = results
         resultCount = results.count
+        status = results.isEmpty ? "no_results" : "retrieved"
     }
 }

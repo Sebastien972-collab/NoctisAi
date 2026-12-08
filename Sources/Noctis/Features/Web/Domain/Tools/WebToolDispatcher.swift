@@ -73,17 +73,9 @@ struct WebToolDispatcher: Sendable {
             let results = try await searchService.search(query: query, timeRange: timeRange)
             try Task.checkCancellation()
             return results
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch let error as WebPageError {
-            if Task.isCancelled { throw CancellationError() }
-            throw error
         } catch {
-            if Task.isCancelled { throw CancellationError() }
-            #if os(macOS)
-            if let runtimeError = error as? EmbeddedSearXNGError { throw runtimeError }
-            #endif
-            throw WebPageError.transportFailure
+            try Task.checkCancellation()
+            throw error
         }
     }
 
@@ -128,11 +120,9 @@ struct WebToolDispatcher: Sendable {
                 throw WebPageError.transportFailure
             }
             return output
-        } catch is CancellationError {
-            throw CancellationError()
         } catch {
-            if Task.isCancelled { throw CancellationError() }
-            throw error as? WebPageError ?? .transportFailure
+            try Task.checkCancellation()
+            throw error
         }
     }
 

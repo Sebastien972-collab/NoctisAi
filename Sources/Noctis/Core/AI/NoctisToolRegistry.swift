@@ -144,19 +144,29 @@ actor NoctisToolDispatcher {
     private let local: ConversationToolDispatcher?
     private let web: WebToolDispatcher
 
-    private var remainingBytes = 262_144
+    private let userPrompt: String
+    private var remainingBytes: Int
+    private var searches: Set<SearchKey> = []
+    private var openedPages: Set<URL> = []
     private var remainingCalls = 8
-    private var remainingOpens = 4
+    private struct SearchKey: Hashable {
+        let query: String
+        let range: String?
+        let category: String
+    }
 
     private var pageURLs: Set<String>
 
     init(
         registry: NoctisToolRegistry,
         web: WebToolDispatcher,
-        userPrompt: String = ""
+        userPrompt: String = "",
+        maximumResultBytes: Int = 262_144
     ) {
         self.registry = registry
         self.web = web
+        self.userPrompt = userPrompt
+        self.remainingBytes = maximumResultBytes
 
         local = registry.workspace.map {
             ConversationToolDispatcher(registry: $0)
@@ -175,7 +185,8 @@ actor NoctisToolDispatcher {
         }
 
         guard remainingCalls > 0 else {
-            throw AgentError.iterationLimit
+            if local != nil { throw AgentError.iterationLimit }
+            return WebToolOutcome.failure(.searchLimit)
         }
 
         // MARK: Local tools
@@ -199,39 +210,45 @@ actor NoctisToolDispatcher {
             return try bounded(output)
         }
 
-        // MARK: Web authorization
-
-        if call.function.name == WebOpenTool.name {
-            let url = try WebOpenTool.validate(call)
-
-            guard pageURLs.contains(url.absoluteString) else {
-                throw WebToolError.pageNotAuthorized
-            }
-
-            guard remainingOpens > 0 else {
-                throw WebPageError.requestLimit
-            }
-
-            remainingOpens -= 1
-        }
-
         remainingCalls -= 1
-
-        // MARK: Web execution
-
-        let output = try await web.execute(call)
-
-        // Authorize only URLs returned by a successful
-        // web_search call in the current turn.
-        if call.function.name == WebSearchTool.name { try authorizeSearchResults(output) }
-
-        return try bounded(output)
+        do {
+            if let refusal = try reserveWebCall(call) { return WebToolOutcome.failure(refusal) }
+            let output = try await web.execute(call, userPrompt: userPrompt)
+            try Task.checkCancellation()
+            guard output.utf8.count <= remainingBytes else { return WebToolOutcome.failure(.searchLimit) }
+            remainingBytes -= output.utf8.count
+            if call.function.name == WebSearchTool.name { authorizeSearchResults(output) }
+            return output
+        } catch {
+            return try WebToolOutcome.recover(error)
+        }
     }
 
-    private func authorizeSearchResults(_ output: String) throws {
+    /// Reserve before the first suspension so simultaneous proposals share the same turn limits.
+    private func reserveWebCall(_ call: MLXLMCommon.ToolCall) throws -> WebToolOutcome.Code? {
+        if call.function.name == WebOpenTool.name {
+            let url = try WebOpenTool.validate(call)
+            guard pageURLs.contains(url.absoluteString) else { return .accessDenied }
+            guard !openedPages.contains(url) else { return .repeatedCall }
+            guard openedPages.count < 4 else { return .searchLimit }
+            openedPages.insert(url)
+        } else {
+            let arguments = try web.searchArguments(call, userPrompt: userPrompt)
+            let query = arguments.query.folding(options: [.diacriticInsensitive, .caseInsensitive],
+                                                locale: Locale(identifier: "en_US_POSIX"))
+                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            let key = SearchKey(query: query, range: arguments.timeRange?.rawValue,
+                                category: arguments.category.rawValue)
+            guard !searches.contains(key) else { return .repeatedCall }
+            guard searches.count < 3 else { return .searchLimit }
+            searches.insert(key)
+        }
+        return nil
+    }
+
+    private func authorizeSearchResults(_ output: String) {
         guard let data = output.data(using: .utf8),
               let envelope = try? JSONDecoder().decode(SearchPageURLs.self, from: data) else { return }
-        guard !envelope.results.isEmpty else { throw MLXModelServiceError.noSearchResults }
         for result in envelope.results.prefix(5) {
             if let url = try? PublicWebURLPolicy.validate(result.url) { pageURLs.insert(url.absoluteString) }
         }
