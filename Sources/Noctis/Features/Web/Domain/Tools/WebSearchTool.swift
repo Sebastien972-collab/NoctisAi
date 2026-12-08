@@ -32,7 +32,7 @@ enum WebSearchTool {
                     "category": [
                         "type": "string",
                         "enum": ["general", "news"],
-                        "description": "Utiliser news pour une revue de presse ou pour chercher des articles d’actualité."
+                        "description": "Utiliser news pour les revues de presse et les articles d’actualité."
                     ] as [String: any Sendable],
                     "time_range": [
                         "type": "string",

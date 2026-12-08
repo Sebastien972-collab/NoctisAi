@@ -30,7 +30,8 @@ struct WebToolDispatcher: Sendable {
         let (query, timeRange, category) = (arguments.query, arguments.timeRange, arguments.category)
         let results = try await search(query: query, timeRange: timeRange, category: category)
         let retrieved = now()
-        let ranked = WebNewsSearch.ranked(results, query: query, timeRange: timeRange, category: category, now: retrieved)
+        let ranked = WebNewsSearch.ranked(results, query: query, timeRange: timeRange,
+                                          category: category, now: retrieved)
         let candidates = ranked.compactMap(externalResult)
         let items = Array(candidates.prefix(5))
         var payload = ExternalResults(trust: "UNTRUSTED_EXTERNAL_DATA",
