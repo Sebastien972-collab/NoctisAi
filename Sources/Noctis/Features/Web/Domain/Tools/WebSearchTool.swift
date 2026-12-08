@@ -29,6 +29,11 @@ enum WebSearchTool {
                         "type": "string",
                         "description": "Mots-clés ciblés : sujet, termes distinctifs et période demandée."
                     ] as [String: any Sendable],
+                    "category": [
+                        "type": "string",
+                        "enum": ["general", "news"],
+                        "description": "Utiliser news pour une revue de presse ou pour chercher des articles d’actualité."
+                    ] as [String: any Sendable],
                     "time_range": [
                         "type": "string",
                         "enum": ["day", "month", "year"],

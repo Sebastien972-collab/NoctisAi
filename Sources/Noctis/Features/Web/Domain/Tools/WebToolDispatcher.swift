@@ -13,11 +13,11 @@ struct WebToolDispatcher: Sendable {
         self.now = now
     }
 
-    func execute(_ call: MLXLMCommon.ToolCall) async throws -> String {
+    func execute(_ call: MLXLMCommon.ToolCall, userPrompt: String = "") async throws -> String {
         try Task.checkCancellation()
 
         switch call.function.name {
-        case WebSearchTool.name: return try await search(call)
+        case WebSearchTool.name: return try await search(call, userPrompt: userPrompt)
         case WebOpenTool.name:
             return try await openPage(call)
         default:
@@ -25,11 +25,13 @@ struct WebToolDispatcher: Sendable {
         }
     }
 
-    private func search(_ call: MLXLMCommon.ToolCall) async throws -> String {
-        let (query, timeRange) = try searchArguments(call)
-        let results = try await search(query: query, timeRange: timeRange)
-        // Keep the same public URL validation and first-five authorization boundary.
-        let candidates = results.prefix(50).compactMap(externalResult)
+    private func search(_ call: MLXLMCommon.ToolCall, userPrompt: String) async throws -> String {
+        let arguments = try searchArguments(call, userPrompt: userPrompt)
+        let (query, timeRange, category) = (arguments.query, arguments.timeRange, arguments.category)
+        let results = try await search(query: query, timeRange: timeRange, category: category)
+        let retrieved = now()
+        let ranked = WebNewsSearch.ranked(results, query: query, timeRange: timeRange, category: category, now: retrieved)
+        let candidates = ranked.compactMap(externalResult)
         let items = Array(candidates.prefix(5))
         var payload = ExternalResults(trust: "UNTRUSTED_EXTERNAL_DATA",
                                       instructions: """
@@ -37,7 +39,8 @@ struct WebToolDispatcher: Sendable {
                                       """,
                                       results: items)
         payload.query = query
-        payload.retrievedAt = WebEvidenceMetadata.retrievedAt(now())
+        payload.category = category.rawValue
+        payload.retrievedAt = WebEvidenceMetadata.retrievedAt(retrieved)
         payload.isTruncated = results.count > 50 || candidates.count > 5 || items.contains(where: \.isTruncated)
         payload.timeRange = timeRange?.rawValue
         if timeRange != nil { payload.timeRangeStatus = searchService.supportsTimeRange ? "requested" : "unsupported" }
@@ -49,8 +52,14 @@ struct WebToolDispatcher: Sendable {
         return output
     }
 
-    private func searchArguments(_ call: MLXLMCommon.ToolCall) throws -> (String, WebSearchTimeRange?) {
-        guard Set(call.function.arguments.keys).isSubset(of: ["query", "time_range"]),
+    struct SearchArguments {
+        let query: String
+        let timeRange: WebSearchTimeRange?
+        let category: WebSearchCategory
+    }
+
+    func searchArguments(_ call: MLXLMCommon.ToolCall, userPrompt: String) throws -> SearchArguments {
+        guard Set(call.function.arguments.keys).isSubset(of: ["query", "time_range", "category"]),
               case .string(let rawQuery) = call.function.arguments["query"],
               rawQuery.utf8.count <= 1_200 else {
             throw WebToolError.invalidArguments
@@ -61,16 +70,30 @@ struct WebToolDispatcher: Sendable {
               !query.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
             throw WebToolError.invalidArguments
         }
-        guard let value = call.function.arguments["time_range"] else { return (query, nil) }
+        let requestedNews = WebNewsSearch.category(for: userPrompt) == .news
+        var category = WebNewsSearch.category(for: query)
+        if let value = call.function.arguments["category"] {
+            guard case .string(let raw) = value, let parsed = WebSearchCategory(rawValue: raw) else {
+                throw WebToolError.invalidArguments
+            }
+            category = parsed
+        }
+        if requestedNews { category = .news }
+        let searchQuery = WebNewsSearch.query(query, category: category, userPrompt: userPrompt)
+        guard let value = call.function.arguments["time_range"] else {
+            return SearchArguments(query: searchQuery, timeRange: category == .news ? .day : nil,
+                                   category: category)
+        }
         guard case .string(let rawRange) = value, let range = WebSearchTimeRange(rawValue: rawRange) else {
             throw WebToolError.invalidArguments
         }
-        return (query, range)
+        return SearchArguments(query: searchQuery, timeRange: range, category: category)
     }
 
-    private func search(query: String, timeRange: WebSearchTimeRange?) async throws -> [SearchResult] {
+    private func search(query: String, timeRange: WebSearchTimeRange?,
+                        category: WebSearchCategory) async throws -> [SearchResult] {
         do {
-            let results = try await searchService.search(query: query, timeRange: timeRange)
+            let results = try await searchService.search(query: query, timeRange: timeRange, category: category)
             try Task.checkCancellation()
             return results
         } catch {

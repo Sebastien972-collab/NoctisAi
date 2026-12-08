@@ -17,6 +17,7 @@ struct ExternalResults: Encodable {
     var query: String?
     var retrievedAt: String?
     var isTruncated = false
+    var category: String?
     var timeRange: String?
     var timeRangeStatus: String?
 

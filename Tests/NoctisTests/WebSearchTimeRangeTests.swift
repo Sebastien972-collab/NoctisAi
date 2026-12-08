@@ -40,6 +40,13 @@ struct WebSearchTimeRangeTests {
         #expect(parameters == ["q": query, "format": "json", "time_range": range.rawValue])
     }
 
+    @Test func newsUsesSpecializedIndexAndTimeRangeInActualRequest() async throws {
+        let service = SearXNGService(protocolClasses: [SearchTimeRangeProtocol.self])
+        let results = try await service.search(query: "actualité du jour", timeRange: .day, category: .news)
+        let first = try #require(results.first)
+        #expect(try decode(first) == ["q": "actualité du jour", "format": "json", "categories": "news", "time_range": "day"])
+    }
+
     @Test func queryOnlySearchKeepsItsOriginalRequestContract() async throws {
         let search = SearXNGService(protocolClasses: [SearchTimeRangeProtocol.self])
         let result = try #require(try await search.search(query: "Swift").first)
